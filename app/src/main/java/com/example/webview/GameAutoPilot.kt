@@ -702,7 +702,7 @@ class GameAutoPilot(
         private const val TICK_MS = 25_000L
         private const val FULL_EVERY = 5L
         private const val SWEEP_7M_MS = 7L * 60L * 1000L
-        const val SCRIPT_VER = "vlmauto-115"
+        const val SCRIPT_VER = "vlmauto-116"
         const val KNB_NGAY_MAX = 1000
     }
 
@@ -8455,22 +8455,35 @@ class GameAutoPilot(
     // Thu tu: Neu Chi Leo Thap -> 'tower'.
     // Nguoc lai: (1) Da Tau, Sat Thu / PLD -> (2) Pho Ban -> (3) Thien Bao Kho -> (4) Luyen Cong hoac Leo Thap
     var towerLimitVal = Math.max(0, parseInt(A.cfg.towerDailyLimit, 10) || 0);
-    var curBestFlNow = Math.max(Number(liveTop && liveTop.towerBest) || 0, Number(liveTop && liveTop.towerCurFloor) || 0);
+    var liveTowerBest = Math.max(0, Math.floor(Number(liveTop && liveTop.towerBest) || 0));
+    var liveReadyTd = Boolean(liveTop && (Number(liveTop.lvl) > 0 || liveTop.characterId));
     var vnDayTower = vnDay();
     var tdKeyAndroid = 'vlm_tower_daily_v1_' + String((liveTop && liveTop.characterId) || 'default');
-    var tdObj = { date: vnDayTower, startFloor: curBestFlNow };
+    var tdObj = null;
     try {
       var rawTdA = localStorage.getItem(tdKeyAndroid);
       if (rawTdA) {
         var parsedTdA = JSON.parse(rawTdA);
-        if (parsedTdA && parsedTdA.date === vnDayTower && Number(parsedTdA.startFloor) > 0) tdObj = parsedTdA;
+        if (parsedTdA && parsedTdA.date === vnDayTower && typeof parsedTdA.startFloor === 'number' && parsedTdA.startFloor >= 0) {
+          tdObj = {
+            date: vnDayTower,
+            startFloor: Math.floor(parsedTdA.startFloor),
+            maxBest: Math.max(Math.floor(parsedTdA.startFloor), Math.floor(Number(parsedTdA.maxBest) || 0))
+          };
+        }
       }
     } catch (eTdR) {}
-    if (curBestFlNow > 0 && (!tdObj.startFloor || tdObj.startFloor <= 0 || curBestFlNow < tdObj.startFloor)) {
-      tdObj.startFloor = curBestFlNow;
+    if (!tdObj && liveReadyTd) {
+      tdObj = { date: vnDayTower, startFloor: liveTowerBest, maxBest: liveTowerBest };
     }
-    try { localStorage.setItem(tdKeyAndroid, JSON.stringify(tdObj)); } catch (eTdW) {}
-    var towerTodayCnt = (curBestFlNow > 0 && tdObj.startFloor > 0) ? Math.max(0, curBestFlNow - tdObj.startFloor) : 0;
+    if (tdObj && liveTowerBest > tdObj.maxBest) {
+      tdObj.maxBest = liveTowerBest;
+    }
+    if (tdObj) {
+      try { localStorage.setItem(tdKeyAndroid, JSON.stringify(tdObj)); } catch (eTdW) {}
+    }
+    var effectiveBestA = tdObj ? Math.max(liveTowerBest, tdObj.maxBest) : liveTowerBest;
+    var towerTodayCnt = (tdObj && effectiveBestA >= tdObj.startFloor) ? (effectiveBestA - tdObj.startFloor) : 0;
     var reachedTowerLimit = Boolean(
       (afterTowerActive || forceOnlyTower) &&
       towerLimitVal > 0 &&
@@ -8486,7 +8499,7 @@ class GameAutoPilot(
     }
     var inTowerStuckCd = Boolean(A.cfg.towerAntiStuck && A.towerStuckUntil > now);
     if (A.cfg.towerAntiStuck && (afterTowerActive || forceOnlyTower) && !inTowerStuckCd && !reachedTowerLimit && inTowerRightNow && !I.dead) {
-      var curFlChk = (Number(liveTop && liveTop.towerCurFloor) || 0) > 0 ? Number(liveTop.towerCurFloor) : curBestFlNow;
+      var curFlChk = (Number(liveTop && liveTop.towerCurFloor) || 0) > 0 ? Number(liveTop.towerCurFloor) : effectiveBestA;
       if (!A.towerStuckSince || curFlChk !== A.towerStuckFloor) {
         A.towerStuckFloor = curFlChk;
         A.towerStuckSince = now;
