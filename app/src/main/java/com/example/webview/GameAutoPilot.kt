@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.TimeZone
@@ -128,7 +129,8 @@ data class AutoConfig(
     val towerDailyLimit: Int = 0,
     val towerAfterLimitMode: String = "farm",
     val towerAntiStuck: Boolean = false,
-    val towerStuckCooldownMin: Int = 10
+    val towerStuckCooldownMin: Int = 10,
+    val sellSharedGoldSets: List<String> = emptyList()
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -185,6 +187,7 @@ data class AutoConfig(
         o.put("towerAfterLimitMode", normalizeTowerAfterLimitMode(towerAfterLimitMode))
         o.put("towerAntiStuck", towerAntiStuck)
         o.put("towerStuckCooldownMin", clampTowerStuckCooldownMin(towerStuckCooldownMin))
+        o.put("sellSharedGoldSets", JSONArray(normalizeSellSharedGoldSets(sellSharedGoldSets)))
 
         return o
     }
@@ -275,6 +278,22 @@ data class AutoConfig(
         fun normalizeTowerAfterLimitMode(raw: String?): String = if (raw?.trim()?.lowercase() == "keep") "keep" else "farm"
 
         fun clampTowerStuckCooldownMin(v: Int): Int = v.coerceIn(TOWER_STUCK_CD_MIN, TOWER_STUCK_CD_MAX)
+
+        val SHARED_GOLD_SET_OPTIONS: List<Pair<String, String>> = listOf(
+            "kim_phong" to "Kim Phong",
+            "dinh_quoc" to "Định Quốc",
+            "thien_hoang" to "Thiên Hoàng",
+            "nhu_tinh" to "Nhu Tình",
+            "hiep_cot" to "Hiệp Cốt",
+            "an_bang" to "An Bang",
+            "dong_sat" to "Động Sát",
+            "hong_anh" to "Hồng Ảnh"
+        )
+
+        private val SHARED_GOLD_SET_IDS: Set<String> = SHARED_GOLD_SET_OPTIONS.map { it.first }.toSet()
+
+        fun normalizeSellSharedGoldSets(raw: List<String>): List<String> =
+            raw.map { it.trim() }.filter { it in SHARED_GOLD_SET_IDS }.distinct()
 
         fun normalizeThapAfterMode(raw: String?): String {
             return when (raw?.trim()?.uppercase()) {
@@ -654,7 +673,16 @@ data class AutoConfig(
                 towerDailyLimit = clampTowerDailyLimit(o.optInt("towerDailyLimit", DEF.towerDailyLimit)),
                 towerAfterLimitMode = normalizeTowerAfterLimitMode(o.optString("towerAfterLimitMode", DEF.towerAfterLimitMode)),
                 towerAntiStuck = o.optBoolean("towerAntiStuck", DEF.towerAntiStuck),
-                towerStuckCooldownMin = clampTowerStuckCooldownMin(o.optInt("towerStuckCooldownMin", DEF.towerStuckCooldownMin))
+                towerStuckCooldownMin = clampTowerStuckCooldownMin(o.optInt("towerStuckCooldownMin", DEF.towerStuckCooldownMin)),
+                sellSharedGoldSets = run {
+                    val arr = o.optJSONArray("sellSharedGoldSets") ?: return@run emptyList()
+                    val out = mutableListOf<String>()
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i, "")
+                        if (s.isNotBlank()) out.add(s)
+                    }
+                    normalizeSellSharedGoldSets(out)
+                }
             )
         }
 
@@ -674,7 +702,7 @@ class GameAutoPilot(
         private const val TICK_MS = 25_000L
         private const val FULL_EVERY = 5L
         private const val SWEEP_7M_MS = 7L * 60L * 1000L
-        const val SCRIPT_VER = "vlmauto-114"
+        const val SCRIPT_VER = "vlmauto-115"
         const val KNB_NGAY_MAX = 1000
     }
 
@@ -1211,7 +1239,8 @@ class GameAutoPilot(
     targetPriority: 'near', antiLagCorner: true, antiLagDelaySec: 12, ttlBuyQty: 1, tt2BuyQty: 1, qhtBuyQty: 1,
     evChristmasCheckIn: false, evChristmasEscort: false, evChristmasBoss: false, evChristmasTree: false,
     autoRewards: false, doAssassinBoat: true,
-    autoCloseIdleSec: 0, towerDailyLimit: 0, towerAfterLimitMode: 'farm', towerAntiStuck: false, towerStuckCooldownMin: 10 };
+    autoCloseIdleSec: 0, towerDailyLimit: 0, towerAfterLimitMode: 'farm', towerAntiStuck: false, towerStuckCooldownMin: 10,
+    sellSharedGoldSets: [] };
 
   var A = {
     cfg: Object.assign({}, DEF, CFG0 || {}),
@@ -1653,6 +1682,11 @@ class GameAutoPilot(
       A.cfg.towerAntiStuck = !!A.cfg.towerAntiStuck;
       var rawTsc = parseInt(A.cfg.towerStuckCooldownMin, 10);
       A.cfg.towerStuckCooldownMin = isNaN(rawTsc) ? 10 : Math.min(180, Math.max(2, rawTsc));
+      var prevGoldSetsSig = Array.isArray(A.cfg.sellSharedGoldSets) ? A.cfg.sellSharedGoldSets.join(',') : '';
+      A.cfg.sellSharedGoldSets = Array.isArray(c && c.sellSharedGoldSets)
+        ? c.sellSharedGoldSets.map(function (x) { return String(x || '').trim(); }).filter(Boolean)
+        : [];
+      if (A.cfg.sellSharedGoldSets.join(',') !== prevGoldSetsSig) A.lastSellGoldSetsAt = 0;
       window.__VLM_TARGET_PRIO__ = A.cfg.targetPriority;
       if (A.cfg.on) window.__vlmUserManualOff = false;
       var hasTowerOrbit = !!(A.cfg.thapNeDon || (A.cfg.afterDailyEnabled && A.cfg.thap && !A.cfg.afterDailyFarm));
@@ -8806,6 +8840,31 @@ class GameAutoPilot(
         note('Boss tuan: dang danh (' + Math.floor(liveWb.wbElapsed || 0) + '/' + Math.round(liveWb.wbLimit || 75) + 's)');
       }
       return;
+    }
+    if (ingame && !A.busy && Array.isArray(A.cfg.sellSharedGoldSets) && A.cfg.sellSharedGoldSets.length > 0 &&
+        !isGameTxBusy() && Date.now() - (A.lastSellGoldSetsAt || 0) >= 30000 &&
+        !(liveWb && (liveWb.inTower || liveWb.inDg || liveWb.inWorldBossArena)) &&
+        window.__VLM_GAME_ACTIONS__ && typeof window.__VLM_GAME_ACTIONS__.sellSharedGoldByGroups === 'function') {
+      var sgMap = {
+        kim_phong: [36], dinh_quoc: [32, 33], thien_hoang: [35], nhu_tinh: [38],
+        hiep_cot: [37], an_bang: [34], dong_sat: [30], hong_anh: [40]
+      };
+      var sgGrps = [];
+      for (var sgi = 0; sgi < A.cfg.sellSharedGoldSets.length; sgi++) {
+        var sgList = sgMap[A.cfg.sellSharedGoldSets[sgi]];
+        if (sgList) {
+          for (var sgj = 0; sgj < sgList.length; sgj++) sgGrps.push(sgList[sgj]);
+        }
+      }
+      if (sgGrps.length > 0) {
+        A.lastSellGoldSetsAt = Date.now();
+        var sgRes = await runWithTxLock(function () {
+          return window.__VLM_GAME_ACTIONS__.sellSharedGoldByGroups(sgGrps).catch(function () { return null; });
+        }, 3000);
+        if (sgRes && sgRes.sold > 0) {
+          note('💰 Tự bán ' + sgRes.sold + ' món Bộ HK chung (+' + sgRes.gold + ' lượng)');
+        }
+      }
     }
     if (ingame && A.cfg.wb && !A.busy) {
       var wbCap = (liveWb && liveWb.wbMax) || 3;

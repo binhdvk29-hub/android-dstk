@@ -645,6 +645,16 @@ AutoNumberRow(
                         testTag = "auto_check_doAssassinBoat"
                     ) { draft = draft.copy(doAssassinBoat = it) }
 
+                    Spacer(modifier = Modifier.height(6.dp))
+                    SharedGoldSellSection(
+                        selectedIds = draft.sellSharedGoldSets,
+                        onToggle = { setId ->
+                            val cur = draft.sellSharedGoldSets.toMutableList()
+                            if (cur.contains(setId)) cur.remove(setId) else cur.add(setId)
+                            draft = draft.copy(sellSharedGoldSets = AutoConfig.normalizeSellSharedGoldSets(cur))
+                        }
+                    )
+
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Surface(
@@ -1488,6 +1498,69 @@ private fun AntiLagCornerSection(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SharedGoldSellSection(
+    selectedIds: List<String>,
+    onToggle: (String) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0xBA18231E),
+        border = BorderStroke(1.dp, if (selectedIds.isNotEmpty()) Color(0xFFD4AF5E) else Color(0xFF5A4929))
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Text(
+                text = "Tự bán trang bị Bộ Hoàng Kim chung",
+                color = Color(0xFFF2D18C),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            AutoConfig.SHARED_GOLD_SET_OPTIONS.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    pair.forEach { (id, label) ->
+                        val checked = selectedIds.contains(id)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 34.dp)
+                                .clickable { onToggle(id) }
+                                .testTag("auto_sell_gold_$id"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { onToggle(id) },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = Color(0xFFD4AF5E),
+                                    uncheckedColor = Color(0xFF64748B)
+                                )
+                            )
+                            Text(
+                                text = label,
+                                color = if (checked) Color(0xFFFDE68A) else Color(0xFFCBD5E1),
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+            Text(
+                text = "Chỉ bán đồ chưa khóa trong Hành trang thuộc bộ đã chọn. Không bán đồ đang mặc, đồ khóa, HK Môn Phái, Bạch Kim hay đồ trong Kho.",
+                color = Color(0xFF94A3B8),
+                fontSize = 8.5.sp,
+                modifier = Modifier.padding(top = 2.dp)
+            )
         }
     }
 }
