@@ -646,6 +646,18 @@ AutoNumberRow(
                     ) { draft = draft.copy(doAssassinBoat = it) }
 
                     Spacer(modifier = Modifier.height(6.dp))
+                    ExchangeGoldSetSection(
+                        enabled = draft.autoExchangeGoldSets,
+                        selectedIds = draft.exchangeGoldSets,
+                        onToggleEnabled = { draft = draft.copy(autoExchangeGoldSets = it) },
+                        onToggleSet = { setId ->
+                            val cur = draft.exchangeGoldSets.toMutableList()
+                            if (cur.contains(setId)) cur.remove(setId) else cur.add(setId)
+                            draft = draft.copy(exchangeGoldSets = AutoConfig.normalizeExchangeGoldSets(cur))
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
                     SharedGoldSellSection(
                         selectedIds = draft.sellSharedGoldSets,
                         onToggle = { setId ->
@@ -1556,9 +1568,91 @@ private fun SharedGoldSellSection(
                 }
             }
             Text(
-                text = "Chỉ bán đồ chưa khóa trong Hành trang thuộc bộ đã chọn. Không bán đồ đang mặc, đồ khóa, HK Môn Phái, Bạch Kim hay đồ trong Kho.",
+                text = "Chỉ bán đồ chưa khóa, +0 trong Hành trang. Luôn giữ lại 1 bản hợp lệ mỗi món của các bộ đang bật đổi Kim (chỉ bán món trùng dư & bộ không đổi). Không bán đồ đang mặc, đồ khóa, HK Môn Phái, Bạch Kim hay đồ trong Kho.",
                 color = Color(0xFF94A3B8),
                 fontSize = 8.5.sp,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExchangeGoldSetSection(
+    enabled: Boolean,
+    selectedIds: List<String>,
+    onToggleEnabled: (Boolean) -> Unit,
+    onToggleSet: (String) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0xBA18231E),
+        border = BorderStroke(1.dp, if (enabled && selectedIds.isNotEmpty()) Color(0xFF10B981) else Color(0xFF5A4929))
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleEnabled(!enabled) }
+                    .testTag("auto_exchange_gold_toggle"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = enabled,
+                    onCheckedChange = onToggleEnabled,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = Color(0xFF10B981),
+                        uncheckedColor = Color(0xFF64748B)
+                    )
+                )
+                Text(
+                    text = "Thu Hồi Sứ: tự gom & đổi bộ HKC lấy KNB qua Thư",
+                    color = Color(0xFF6EE7B7),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            AutoConfig.EXCHANGE_GOLD_SET_OPTIONS.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    pair.forEach { (id, label) ->
+                        val checked = selectedIds.contains(id)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 32.dp)
+                                .clickable(enabled = enabled) { onToggleSet(id) }
+                                .testTag("auto_exchange_gold_$id"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                enabled = enabled,
+                                onCheckedChange = { onToggleSet(id) },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = Color(0xFF10B981),
+                                    uncheckedColor = Color(0xFF64748B)
+                                )
+                            )
+                            Text(
+                                text = label,
+                                color = if (enabled && checked) Color(0xFFA7F3D0) else Color(0xFF94A3B8),
+                                fontSize = 9.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+            Text(
+                text = "Tối đa 10 bộ/ngày. Khi đổi đủ 10/10 vẫn giữ 1 bộ phôi hợp lệ để hôm sau đổi tiếp. Bỏ qua đồ khóa, +1 trở lên và đồ Giftcode/GM.",
+                color = Color(0xFF94A3B8),
+                fontSize = 8.2.sp,
                 modifier = Modifier.padding(top = 2.dp)
             )
         }

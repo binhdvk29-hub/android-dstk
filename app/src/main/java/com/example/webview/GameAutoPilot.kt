@@ -130,7 +130,9 @@ data class AutoConfig(
     val towerAfterLimitMode: String = "farm",
     val towerAntiStuck: Boolean = false,
     val towerStuckCooldownMin: Int = 10,
-    val sellSharedGoldSets: List<String> = emptyList()
+    val sellSharedGoldSets: List<String> = emptyList(),
+    val autoExchangeGoldSets: Boolean = true,
+    val exchangeGoldSets: List<String> = DEFAULT_EXCHANGE_GOLD_SETS
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -188,6 +190,8 @@ data class AutoConfig(
         o.put("towerAntiStuck", towerAntiStuck)
         o.put("towerStuckCooldownMin", clampTowerStuckCooldownMin(towerStuckCooldownMin))
         o.put("sellSharedGoldSets", JSONArray(normalizeSellSharedGoldSets(sellSharedGoldSets)))
+        o.put("autoExchangeGoldSets", autoExchangeGoldSets)
+        o.put("exchangeGoldSets", JSONArray(normalizeExchangeGoldSets(exchangeGoldSets)))
 
         return o
     }
@@ -294,6 +298,21 @@ data class AutoConfig(
 
         fun normalizeSellSharedGoldSets(raw: List<String>): List<String> =
             raw.map { it.trim() }.filter { it in SHARED_GOLD_SET_IDS }.distinct()
+
+        val EXCHANGE_GOLD_SET_OPTIONS: List<Pair<String, String>> = listOf(
+            "kim_phong" to "Kim Phong (20K)",
+            "thien_hoang" to "Thiên Hoàng (30K)",
+            "dinh_quoc" to "Định Quốc (30K)",
+            "dong_sat" to "Động Sát (35K)",
+            "an_bang" to "An Bang (50K)"
+        )
+
+        val DEFAULT_EXCHANGE_GOLD_SETS: List<String> = listOf("kim_phong", "thien_hoang", "dinh_quoc")
+
+        private val EXCHANGE_GOLD_SET_IDS: Set<String> = EXCHANGE_GOLD_SET_OPTIONS.map { it.first }.toSet()
+
+        fun normalizeExchangeGoldSets(raw: List<String>): List<String> =
+            raw.map { it.trim() }.filter { it in EXCHANGE_GOLD_SET_IDS }.distinct()
 
         fun normalizeThapAfterMode(raw: String?): String {
             return when (raw?.trim()?.uppercase()) {
@@ -682,6 +701,17 @@ data class AutoConfig(
                         if (s.isNotBlank()) out.add(s)
                     }
                     normalizeSellSharedGoldSets(out)
+                },
+                autoExchangeGoldSets = o.optBoolean("autoExchangeGoldSets", DEF.autoExchangeGoldSets),
+                exchangeGoldSets = run {
+                    if (!o.has("exchangeGoldSets")) return@run DEF.exchangeGoldSets
+                    val arr = o.optJSONArray("exchangeGoldSets") ?: return@run DEF.exchangeGoldSets
+                    val out = mutableListOf<String>()
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i, "")
+                        if (s.isNotBlank()) out.add(s)
+                    }
+                    normalizeExchangeGoldSets(out)
                 }
             )
         }
@@ -1240,7 +1270,9 @@ class GameAutoPilot(
     evChristmasCheckIn: false, evChristmasEscort: false, evChristmasBoss: false, evChristmasTree: false,
     autoRewards: false, doAssassinBoat: true,
     autoCloseIdleSec: 0, towerDailyLimit: 0, towerAfterLimitMode: 'farm', towerAntiStuck: false, towerStuckCooldownMin: 10,
-    sellSharedGoldSets: [] };
+    sellSharedGoldSets: [],
+    autoExchangeGoldSets: true,
+    exchangeGoldSets: ['kim_phong', 'thien_hoang', 'dinh_quoc'] };
 
   var A = {
     cfg: Object.assign({}, DEF, CFG0 || {}),
@@ -1687,6 +1719,12 @@ class GameAutoPilot(
         ? c.sellSharedGoldSets.map(function (x) { return String(x || '').trim(); }).filter(Boolean)
         : [];
       if (A.cfg.sellSharedGoldSets.join(',') !== prevGoldSetsSig) A.lastSellGoldSetsAt = 0;
+      A.cfg.autoExchangeGoldSets = (c && c.autoExchangeGoldSets !== undefined) ? !!c.autoExchangeGoldSets : true;
+      var prevExGoldSig = Array.isArray(A.cfg.exchangeGoldSets) ? A.cfg.exchangeGoldSets.join(',') : '';
+      A.cfg.exchangeGoldSets = Array.isArray(c && c.exchangeGoldSets)
+        ? c.exchangeGoldSets.map(function (x) { return String(x || '').trim(); }).filter(Boolean)
+        : ['kim_phong', 'thien_hoang', 'dinh_quoc'];
+      if (A.cfg.exchangeGoldSets.join(',') !== prevExGoldSig) A.lastGoldSetAt = 0;
       window.__VLM_TARGET_PRIO__ = A.cfg.targetPriority;
       if (A.cfg.on) window.__vlmUserManualOff = false;
       var hasTowerOrbit = !!(A.cfg.thapNeDon || (A.cfg.afterDailyEnabled && A.cfg.thap && !A.cfg.afterDailyFarm));
@@ -8487,7 +8525,7 @@ class GameAutoPilot(
     var reachedTowerLimit = Boolean(
       (afterTowerActive || forceOnlyTower) &&
       towerLimitVal > 0 &&
-      towerTodayCnt >= towerLimitVal &&
+      (towerTodayCnt >= towerLimitVal || (liveTop && liveTop.towerDailyCapped === true)) &&
       A.cfg.towerAfterLimitMode !== 'keep'
     );
     if (A.towerStuckUntil > 0 && (lv > (A.towerStuckLvl | 0) || now >= A.towerStuckUntil)) {
@@ -8854,9 +8892,26 @@ class GameAutoPilot(
       }
       return;
     }
-    if (ingame && !A.busy && Array.isArray(A.cfg.sellSharedGoldSets) && A.cfg.sellSharedGoldSets.length > 0 &&
-        !isGameTxBusy() && Date.now() - (A.lastSellGoldSetsAt || 0) >= 30000 &&
-        !(liveWb && (liveWb.inTower || liveWb.inDg || liveWb.inWorldBossArena)) &&
+    var keepGoldSetIds = (A.cfg.autoExchangeGoldSets !== false && Array.isArray(A.cfg.exchangeGoldSets))
+      ? A.cfg.exchangeGoldSets
+      : [];
+    if (window.__VLM_GAME_ACTIONS__ && typeof window.__VLM_GAME_ACTIONS__.setGoldSetProtectKeys === 'function') {
+      try { window.__VLM_GAME_ACTIONS__.setGoldSetProtectKeys(keepGoldSetIds); } catch (eGsP) {}
+    }
+    var canRunGoldSetNow = ingame && !A.busy && !isGameTxBusy() && !(liveWb && (liveWb.inTower || liveWb.inDg || liveWb.inWorldBossArena));
+    if (canRunGoldSetNow && keepGoldSetIds.length > 0 &&
+        Date.now() - (A.lastGoldSetAt || 0) >= 30000 &&
+        window.__VLM_GAME_ACTIONS__ && typeof window.__VLM_GAME_ACTIONS__.exchangeGoldSets === 'function') {
+      A.lastGoldSetAt = Date.now();
+      var exRes = await runWithTxLock(function () {
+        return window.__VLM_GAME_ACTIONS__.exchangeGoldSets(keepGoldSetIds).catch(function () { return null; });
+      }, 5000);
+      if (exRes && exRes.exchanged > 0) {
+        note('👑 Đã đổi ' + exRes.exchanged + ' bộ HKC (' + (exRes.sets || []).join(', ') + ') → +' + exRes.kim + ' KNB qua Thư (' + exRes.used + '/' + exRes.daily + ')');
+      }
+    }
+    if (canRunGoldSetNow && Array.isArray(A.cfg.sellSharedGoldSets) && A.cfg.sellSharedGoldSets.length > 0 &&
+        Date.now() - (A.lastSellGoldSetsAt || 0) >= 30000 &&
         window.__VLM_GAME_ACTIONS__ && typeof window.__VLM_GAME_ACTIONS__.sellSharedGoldByGroups === 'function') {
       var sgMap = {
         kim_phong: [36], dinh_quoc: [32, 33], thien_hoang: [35], nhu_tinh: [38],
@@ -8872,8 +8927,8 @@ class GameAutoPilot(
       if (sgGrps.length > 0) {
         A.lastSellGoldSetsAt = Date.now();
         var sgRes = await runWithTxLock(function () {
-          return window.__VLM_GAME_ACTIONS__.sellSharedGoldByGroups(sgGrps).catch(function () { return null; });
-        }, 3000);
+          return window.__VLM_GAME_ACTIONS__.sellSharedGoldByGroups(sgGrps, keepGoldSetIds).catch(function () { return null; });
+        }, 4000);
         if (sgRes && sgRes.sold > 0) {
           note('💰 Tự bán ' + sgRes.sold + ' món Bộ HK chung (+' + sgRes.gold + ' lượng)');
         }
