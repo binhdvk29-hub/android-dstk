@@ -131,7 +131,7 @@ data class AutoConfig(
     val towerAntiStuck: Boolean = false,
     val towerStuckCooldownMin: Int = 10,
     val sellSharedGoldSets: List<String> = emptyList(),
-    val autoExchangeGoldSets: Boolean = true,
+    val autoExchangeGoldSets: Boolean = false,
     val exchangeGoldSets: List<String> = DEFAULT_EXCHANGE_GOLD_SETS,
     val vaAntiReflect: Boolean = true,
     val vaSwitchSkill: Boolean = true,
@@ -750,7 +750,7 @@ class GameAutoPilot(
         private const val TICK_MS = 25_000L
         private const val FULL_EVERY = 5L
         private const val SWEEP_7M_MS = 7L * 60L * 1000L
-        const val SCRIPT_VER = "vlmauto-117"
+        const val SCRIPT_VER = "vlmauto-118"
         const val KNB_NGAY_MAX = 1000
     }
 
@@ -1289,7 +1289,7 @@ class GameAutoPilot(
     autoRewards: false, doAssassinBoat: true,
     autoCloseIdleSec: 0, towerDailyLimit: 0, towerAfterLimitMode: 'farm', towerAntiStuck: false, towerStuckCooldownMin: 10,
     sellSharedGoldSets: [],
-    autoExchangeGoldSets: true,
+    autoExchangeGoldSets: false,
     exchangeGoldSets: ['kim_phong', 'thien_hoang', 'dinh_quoc'],
     vaAntiReflect: true,
     vaSwitchSkill: true,
@@ -1741,7 +1741,7 @@ class GameAutoPilot(
         ? c.sellSharedGoldSets.map(function (x) { return String(x || '').trim(); }).filter(Boolean)
         : [];
       if (A.cfg.sellSharedGoldSets.join(',') !== prevGoldSetsSig) A.lastSellGoldSetsAt = 0;
-      A.cfg.autoExchangeGoldSets = (c && c.autoExchangeGoldSets !== undefined) ? !!c.autoExchangeGoldSets : true;
+      A.cfg.autoExchangeGoldSets = (c && c.autoExchangeGoldSets !== undefined) ? !!c.autoExchangeGoldSets : false;
       var prevExGoldSig = Array.isArray(A.cfg.exchangeGoldSets) ? A.cfg.exchangeGoldSets.join(',') : '';
       A.cfg.exchangeGoldSets = Array.isArray(c && c.exchangeGoldSets)
         ? c.exchangeGoldSets.map(function (x) { return String(x || '').trim(); }).filter(Boolean)
@@ -8924,7 +8924,7 @@ class GameAutoPilot(
       }
       return;
     }
-    var keepGoldSetIds = (A.cfg.autoExchangeGoldSets !== false && Array.isArray(A.cfg.exchangeGoldSets))
+    var keepGoldSetIds = (A.cfg.autoExchangeGoldSets === true && Array.isArray(A.cfg.exchangeGoldSets))
       ? A.cfg.exchangeGoldSets
       : [];
     if (window.__VLM_GAME_ACTIONS__ && typeof window.__VLM_GAME_ACTIONS__.setGoldSetProtectKeys === 'function') {
@@ -8952,14 +8952,24 @@ class GameAutoPilot(
       var trip = A.townTrip;
       var finishTripA = async function (rsTxt) {
         var rm = trip.returnMode || 'farm';
+        var ltRes = null;
+        try { if (typeof gaTown.leaveTown === 'function') ltRes = gaTown.leaveTown(); } catch (eLt) {}
+        if (ltRes && !ltRes.ok && ltRes.reason === 'cooldown_or_dead' && Date.now() - trip.startedAt < 40000) {
+          trip.leaving = true;
+          return;
+        }
         A.townTrip = null;
-        try { if (typeof gaTown.leaveTown === 'function') gaTown.leaveTown(); } catch (eLt) {}
-        if (rm === 'tower') { try { await switchMode('tower'); } catch (eTw) {} }
-        else if (rm === 'quest') { try { await switchMode('quest'); } catch (eQt) {} }
+        if (rm === 'tower' || rm === 'quest') {
+          try { await api('cheDo', { m: rm }, 2200); } catch (eRm) {}
+        }
         note('🏙️ Xong việc tại Biện Kinh' + (rsTxt ? ' (' + rsTxt + ')' : '') + ' → quay lại ' + (rm === 'tower' ? 'Leo Tháp' : (rm === 'quest' ? 'Dã Tẩu' : 'Luyện Công')));
       };
       var tbEl = document.getElementById('townBar');
-      var inTownNow = Boolean((liveWb && liveWb.town) || (tbEl && isVisible(tbEl)));
+      var inTownNow = Boolean((liveWb && liveWb.town) || (tbEl && isVis(tbEl)));
+      if (trip.leaving) {
+        await finishTripA(trip.doneNotes || trip.reason);
+        return;
+      }
       if (!inTownNow) {
         if (Date.now() - trip.startedAt > 15000) { A.townTrip = null; }
         else if (Date.now() - (trip.lastActionAt || 0) > 2500) {
@@ -8973,23 +8983,46 @@ class GameAutoPilot(
         return;
       } else {
         if (!trip.readyAt) trip.readyAt = Date.now();
-        if (!trip.doneSteps) {
-          trip.doneSteps = true;
-          var dNotes = [];
-          if (typeof gaTown.sellTownTrash === 'function') {
-            var srT = await runWithTxLock(function () { return gaTown.sellTownTrash().catch(function () { return null; }); }, 6000);
-            if (srT && srT.ok && srT.sold > 0) dNotes.push('bán ' + srT.sold + ' món');
+        if (!Array.isArray(trip.notes)) trip.notes = [];
+        var stepIdxA = trip.stepIdx | 0;
+        if (stepIdxA < 4) {
+          if (stepIdxA === 0) {
+            if (A.cfg.autoSellTown && typeof gaTown.sellTownTrash === 'function') {
+              if (A.txBusy || Date.now() < (A.txCooldownUntil || 0)) return;
+              var srT = await runWithTxLock(function () { return gaTown.sellTownTrash().catch(function () { return null; }); }, 6000);
+              if (srT && srT.ok && srT.sold > 0) trip.notes.push('bán ' + srT.sold + ' món');
+            }
+            trip.stepIdx = 1;
+            trip.doneNotes = trip.notes.join(', ');
+            return;
           }
-          if (keepGoldSetIds.length > 0 && typeof gaTown.exchangeGoldSets === 'function') {
-            var exT = await runWithTxLock(function () { return gaTown.exchangeGoldSets(keepGoldSetIds).catch(function () { return null; }); }, 6000);
-            if (exT && exT.exchanged > 0) { A.lastGoldSetAt = Date.now(); dNotes.push('đổi ' + exT.exchanged + ' bộ HKC (+' + exT.kim + ' KNB)'); }
+          if (stepIdxA === 1) {
+            if (keepGoldSetIds.length > 0 && typeof gaTown.exchangeGoldSets === 'function') {
+              if (A.txBusy || Date.now() < (A.txCooldownUntil || 0)) return;
+              var exT = await runWithTxLock(function () { return gaTown.exchangeGoldSets(keepGoldSetIds).catch(function () { return null; }); }, 6000);
+              if (exT && exT.exchanged > 0) { A.lastGoldSetAt = Date.now(); trip.notes.push('đổi ' + exT.exchanged + ' bộ HKC (+' + exT.kim + ' KNB)'); }
+            }
+            trip.stepIdx = 2;
+            trip.doneNotes = trip.notes.join(', ');
+            return;
           }
-          if (sgGrps.length > 0 && typeof gaTown.sellSharedGoldByGroups === 'function') {
-            var gsT = await runWithTxLock(function () { return gaTown.sellSharedGoldByGroups(sgGrps, keepGoldSetIds).catch(function () { return null; }); }, 5000);
-            if (gsT && gsT.sold > 0) { A.lastSellGoldSetsAt = Date.now(); dNotes.push('bán ' + gsT.sold + ' HKC thừa'); }
+          if (stepIdxA === 2) {
+            if (sgGrps.length > 0 && typeof gaTown.sellSharedGoldByGroups === 'function') {
+              if (A.txBusy || Date.now() < (A.txCooldownUntil || 0)) return;
+              var gsT = await runWithTxLock(function () { return gaTown.sellSharedGoldByGroups(sgGrps, keepGoldSetIds).catch(function () { return null; }); }, 5000);
+              if (gsT && gsT.sold > 0) { A.lastSellGoldSetsAt = Date.now(); trip.notes.push('bán ' + gsT.sold + ' HKC thừa'); }
+            }
+            trip.stepIdx = 3;
+            trip.doneNotes = trip.notes.join(', ');
+            return;
           }
-          trip.doneNotes = dNotes.join(', ');
-          return;
+          if (stepIdxA === 3) {
+            if (A.cfg.autoRewards) { try { A.rewardsNextAt = 0; await checkRewardsAuto(); } catch (eRwA) {} }
+            trip.stepIdx = 4;
+            trip.doneSteps = true;
+            trip.doneNotes = trip.notes.join(', ');
+            return;
+          }
         }
         if (typeof gaTown.hasTownPending === 'function' && gaTown.hasTownPending() && Date.now() - trip.readyAt < 1800) return;
         if (Date.now() - trip.readyAt < 25000 && isGameTxBusy()) return;
@@ -8997,14 +9030,14 @@ class GameAutoPilot(
         return;
       }
     }
-    if (ingame && isTownBlk() && !A.busy && !isGameTxBusy() && !(liveWb && (liveWb.inDg || liveWb.inWorldBossArena || liveWb.dead || (liveWb.tpCd || 0) > 0))) {
+    if (ingame && isTownBlk() && !A.busy && !isGameTxBusy() && !(liveWb && (liveWb.inDg || liveWb.inSat || liveWb.inBattlefield || liveWb.inWorldBossArena || liveWb.inVa || liveWb.dead || (liveWb.tpCd || 0) > 0))) {
       var invLenA = (typeof o !== 'undefined' && o && Array.isArray(o.inv)) ? o.inv.length : 0;
       var invMaxA = (typeof INV_MAX === 'number' && INV_MAX > 0) ? INV_MAX : 60;
-      var invNearA = invLenA >= Math.max(45, invMaxA - 3);
-      var twSafeA = !(liveWb && liveWb.inTower) || invNearA;
+      var invNearA = Boolean(A.cfg.autoSellTown && invLenA >= Math.max(45, invMaxA - 3));
+      var twSafeA = !(liveWb && liveWb.inTower) || (invNearA && !((typeof liveWb.towerEnemyHpPct === 'number') && liveWb.towerEnemyHpPct >= 1 && liveWb.towerEnemyHpPct <= 85));
       var startTripA = function (rs) {
         var rm = (liveWb && liveWb.inTower) ? 'tower' : ((typeof o !== 'undefined' && o && o.mode === 'quest') ? 'quest' : 'farm');
-        A.townTrip = { active: true, returnMode: rm, reason: rs, startedAt: Date.now(), readyAt: 0, doneSteps: false, lastActionAt: Date.now() };
+        A.townTrip = { active: true, returnMode: rm, reason: rs, startedAt: Date.now(), readyAt: 0, doneSteps: false, stepIdx: 0, notes: [], leaving: false, lastActionAt: Date.now() };
         A.lastTownFullTripAt = Date.now();
         if (liveWb && liveWb.inTower && typeof gaTown.exitTowerForWb === 'function') try { gaTown.exitTowerForWb(); } catch (eEx2) {}
         else if (typeof gaTown.goTown === 'function') try { gaTown.goTown(); } catch (eGt2) {}
@@ -11166,6 +11199,12 @@ class GameAutoPilot(
     if (nowWall < (A.rewardsNextAt || 0)) return;
     var bridge = window.__VLM_EXTRAS__;
     if (!bridge || typeof bridge.getRewardInfo !== 'function') return;
+    var gaRwA = window.__VLM_GAME_ACTIONS__;
+    if (gaRwA && typeof gaRwA.isTownOnlyActive === 'function' && gaRwA.isTownOnlyActive() &&
+        typeof gaRwA.isTownReady === 'function' && !gaRwA.isTownReady()) {
+      A.rewardsNextAt = nowWall + 60000;
+      return;
+    }
     if (typeof bridge.inCombatInstance === 'function' && bridge.inCombatInstance()) {
       A.rewardsNextAt = nowWall + 30000;
       return;
