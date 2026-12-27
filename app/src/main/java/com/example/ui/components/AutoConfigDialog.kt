@@ -646,6 +646,18 @@ AutoNumberRow(
                     ) { draft = draft.copy(doAssassinBoat = it) }
 
                     Spacer(modifier = Modifier.height(6.dp))
+                    VuotAiAssistSection(
+                        antiReflect = draft.vaAntiReflect,
+                        switchSkill = draft.vaSwitchSkill,
+                        skillMode = draft.vaReflectSkillMode,
+                        autoRestore = draft.vaAutoRestore,
+                        onToggleAntiReflect = { draft = draft.copy(vaAntiReflect = it) },
+                        onToggleSwitchSkill = { draft = draft.copy(vaSwitchSkill = it) },
+                        onSelectSkillMode = { draft = draft.copy(vaReflectSkillMode = it) },
+                        onToggleAutoRestore = { draft = draft.copy(vaAutoRestore = it) }
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
                     ExchangeGoldSetSection(
                         enabled = draft.autoExchangeGoldSets,
                         selectedIds = draft.exchangeGoldSets,
@@ -1573,6 +1585,103 @@ private fun SharedGoldSellSection(
                 fontSize = 8.5.sp,
                 modifier = Modifier.padding(top = 2.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun VuotAiAssistSection(
+    antiReflect: Boolean,
+    switchSkill: Boolean,
+    skillMode: String,
+    autoRestore: Boolean,
+    onToggleAntiReflect: (Boolean) -> Unit,
+    onToggleSwitchSkill: (Boolean) -> Unit,
+    onSelectSkillMode: (String) -> Unit,
+    onToggleAutoRestore: (Boolean) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0xBA1E1B29),
+        border = BorderStroke(1.dp, if (antiReflect || switchSkill) Color(0xFFF59E0B) else Color(0xFF5A4929))
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Text(
+                text = "⛩️ Hỗ trợ Vượt Ải (Ải 27)",
+                color = Color(0xFFFCD34D),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onToggleAntiReflect(!antiReflect) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = antiReflect,
+                    onCheckedChange = onToggleAntiReflect,
+                    colors = CheckboxDefaults.colors(checkedColor = Color(0xFFF59E0B), uncheckedColor = Color(0xFF64748B))
+                )
+                Text(
+                    text = "Chống phản dame Ải 27 (tắt VHĐ, chặn Đồng Hành, giữ nhịp)",
+                    color = Color(0xFFE2E8F0),
+                    fontSize = 9.5.sp
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onToggleSwitchSkill(!switchSkill) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = switchSkill,
+                    onCheckedChange = onToggleSwitchSkill,
+                    colors = CheckboxDefaults.colors(checkedColor = Color(0xFFF59E0B), uncheckedColor = Color(0xFF64748B))
+                )
+                Text(
+                    text = "Tự đổi chiêu về 1x / 3x khi vào Ải 27",
+                    color = Color(0xFFE2E8F0),
+                    fontSize = 9.5.sp
+                )
+            }
+            if (switchSkill) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("auto" to "Tự động", "1x" to "Chiêu 1x", "3x" to "Chiêu 3x").forEach { (k, label) ->
+                        val active = skillMode == k
+                        Surface(
+                            modifier = Modifier.weight(1f).clickable { onSelectSkillMode(k) },
+                            shape = RoundedCornerShape(4.dp),
+                            color = if (active) Color(0xFFD97706) else Color(0xFF2B2738),
+                            border = BorderStroke(1.dp, if (active) Color(0xFFFCD34D) else Color(0xFF475569))
+                        ) {
+                            Text(
+                                text = label,
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.padding(vertical = 4.dp, horizontal = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onToggleAutoRestore(!autoRestore) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = autoRestore,
+                    onCheckedChange = onToggleAutoRestore,
+                    colors = CheckboxDefaults.colors(checkedColor = Color(0xFF10B981), uncheckedColor = Color(0xFF64748B))
+                )
+                Text(
+                    text = "Tự phục hồi skill & aura khi sang Ải 28+ / rời VA",
+                    color = Color(0xFF6EE7B7),
+                    fontSize = 9.5.sp
+                )
+            }
         }
     }
 }
