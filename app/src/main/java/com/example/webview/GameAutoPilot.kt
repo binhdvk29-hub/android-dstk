@@ -750,7 +750,7 @@ class GameAutoPilot(
         private const val TICK_MS = 25_000L
         private const val FULL_EVERY = 5L
         private const val SWEEP_7M_MS = 7L * 60L * 1000L
-        const val SCRIPT_VER = "vlmauto-118"
+        const val SCRIPT_VER = "vlmauto-119"
         const val KNB_NGAY_MAX = 1000
     }
 
@@ -8952,6 +8952,11 @@ class GameAutoPilot(
       var trip = A.townTrip;
       var finishTripA = async function (rsTxt) {
         var rm = trip.returnMode || 'farm';
+        if (window.__VLM_TOWN_RUNNER__ && typeof window.__VLM_TOWN_RUNNER__.confirmReturn === 'function') {
+          A.townTrip = null;
+          try { await window.__VLM_TOWN_RUNNER__.confirmReturn(rm, 5); } catch (eCr) {}
+          return;
+        }
         var ltRes = null;
         try { if (typeof gaTown.leaveTown === 'function') ltRes = gaTown.leaveTown(); } catch (eLt) {}
         if (ltRes && !ltRes.ok && ltRes.reason === 'cooldown_or_dead' && Date.now() - trip.startedAt < 40000) {
