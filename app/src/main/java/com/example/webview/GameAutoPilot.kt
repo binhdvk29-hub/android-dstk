@@ -750,7 +750,7 @@ class GameAutoPilot(
         private const val TICK_MS = 25_000L
         private const val FULL_EVERY = 5L
         private const val SWEEP_7M_MS = 7L * 60L * 1000L
-        const val SCRIPT_VER = "vlmauto-120"
+        const val SCRIPT_VER = "vlmauto-121"
         const val KNB_NGAY_MAX = 1000
     }
 
@@ -2003,6 +2003,21 @@ class GameAutoPilot(
       A.worldBossSchedNextAt = nowMs + (hasWbNotice ? 60000 : 300000);
     }
 
+    var wbPrevKey = 'vlm_wb_prev_mode:' + String((window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.read === 'function' && (window.__VLM_GAME_STATE__.read() || {}).name) || 'default');
+    var readWbPrev = function () { try { return sessionStorage.getItem(wbPrevKey) || ''; } catch (e) { return ''; } };
+    var writeWbPrev = function (m) {
+      try {
+        if (m) sessionStorage.setItem(wbPrevKey, String(m));
+        else sessionStorage.removeItem(wbPrevKey);
+      } catch (e) {}
+    };
+    if (inActiveBoss && !A.worldBossHkPrev) {
+      var savedWbPrev = readWbPrev();
+      if (savedWbPrev === 'farm' || savedWbPrev === 'tower' || savedWbPrev === 'quest') A.worldBossHkPrev = savedWbPrev;
+    }
+    if (inActiveBoss && curMode === 'tower' && typeof wbHkBridge.disarmTowerMode === 'function') {
+      wbHkBridge.disarmTowerMode();
+    }
     if (shouldPollWb) {
       A.worldBossNextAt = nowMs + (inActiveBoss ? 3000 : (nearStart ? 5000 : 15000));
       var wbHkSt = await wbHkBridge.getStatus().catch(function () { return null; });
@@ -2016,10 +2031,17 @@ class GameAutoPilot(
         if (wbHkSt.enabled && wbHkSt.live && !alreadyDone) {
           if (!A.worldBossHkPrev && (curMode === 'farm' || curMode === 'tower' || curMode === 'quest')) {
             A.worldBossHkPrev = curMode;
+            writeWbPrev(curMode);
+          }
+          if (curMode === 'tower' && typeof wbHkBridge.disarmTowerMode === 'function') {
+            wbHkBridge.disarmTowerMode();
           }
           A.worldBossActiveEventId = evId || A.worldBossActiveEventId || 'active';
           A.antiLagStuckSince = 0;
-          if (!wbHkSt.participating && !wbHkSt.inArena && typeof wbHkBridge.openAndJoin === 'function') {
+          if ((!wbHkSt.participating || !wbHkSt.inArena) &&
+              (nowMs - (A.lastWbJoinTryAt || 0) >= 5000) &&
+              typeof wbHkBridge.openAndJoin === 'function') {
+            A.lastWbJoinTryAt = nowMs;
             try { stealthObj().enter(); await wbHkBridge.openAndJoin(); } finally { stealthObj().leave(); }
           }
           A.worldBossNextAt = nowMs + 3000;
@@ -2041,18 +2063,27 @@ class GameAutoPilot(
           await sleep(250);
           inActiveBoss = false;
           if (deferRestore) return false;
-          if (!isDead && A.worldBossHkPrev) {
+          if (!isDead && (A.worldBossHkPrev || readWbPrev())) {
             var afterLoc = wbHkBridge.getLocalState ? wbHkBridge.getLocalState() : { inTown: Boolean(wbHkSt.inTown) };
-            var prevWbM = A.worldBossHkPrev;
+            var prevWbM = A.worldBossHkPrev || readWbPrev();
             A.worldBossHkPrev = null;
+            writeWbPrev('');
             if (prevWbM && (prevWbM === 'farm' || prevWbM === 'tower' || prevWbM === 'quest')) {
+              var livePost = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.read === 'function') ? window.__VLM_GAME_STATE__.read() : null;
+              var towerCdBlk = Boolean(
+                prevWbM === 'tower' && A.cfg.towerAfterLimitMode !== 'keep' && (
+                  (livePost && livePost.towerDailyCapped === true) ||
+                  (A.cfg.towerAntiStuck && A.towerStuckUntil > nowMs)
+                )
+              );
+              var targetWbM = towerCdBlk ? 'farm' : prevWbM;
               var backBtn = document.getElementById('bBack');
-              if (prevWbM === 'farm' && afterLoc.inTown && backBtn && isVis(backBtn)) {
+              if (targetWbM === 'farm' && afterLoc.inTown && backBtn && isVis(backBtn)) {
                 try { backBtn.click(); } catch (eBk) {}
-              } else if (switchFn && (curMode !== prevWbM || afterLoc.inTown)) {
-                await switchFn(prevWbM);
+              } else if (switchFn && (curMode !== targetWbM || afterLoc.inTown)) {
+                await switchFn(targetWbM);
               }
-              note('✅ Boss HK đã hạ → trở lại ' + (MODE_VI[prevWbM] || prevWbM));
+              note(towerCdBlk ? '✅ Boss HK đã hạ → đủ tháp/nghỉ tháp, về Luyện Công' : ('✅ Boss HK đã hạ → trở lại ' + (MODE_VI[targetWbM] || targetWbM)));
               A.worldBossNextAt = nowMs + 5000;
               return true;
             }
@@ -2068,12 +2099,21 @@ class GameAutoPilot(
       return true;
     }
 
-    if (!deferRestore && !isDead && A.worldBossHkPrev && !wbLoc.inArena && !A.worldBossActiveEventId) {
-      var pendingPrev = A.worldBossHkPrev;
+    if (!deferRestore && !isDead && (A.worldBossHkPrev || readWbPrev()) && !wbLoc.inArena && !A.worldBossActiveEventId) {
+      var pendingPrev = A.worldBossHkPrev || readWbPrev();
       A.worldBossHkPrev = null;
-      if (switchFn && (pendingPrev === 'farm' || pendingPrev === 'tower' || pendingPrev === 'quest') && curMode !== pendingPrev) {
-        await switchFn(pendingPrev);
-        note('✅ Boss HK đã hạ → trở lại ' + (MODE_VI[pendingPrev] || pendingPrev));
+      writeWbPrev('');
+      var livePend = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.read === 'function') ? window.__VLM_GAME_STATE__.read() : null;
+      var pendTowerBlk = Boolean(
+        pendingPrev === 'tower' && A.cfg.towerAfterLimitMode !== 'keep' && (
+          (livePend && livePend.towerDailyCapped === true) ||
+          (A.cfg.towerAntiStuck && A.towerStuckUntil > nowMs)
+        )
+      );
+      var targetPend = pendTowerBlk ? 'farm' : pendingPrev;
+      if (switchFn && (targetPend === 'farm' || targetPend === 'tower' || targetPend === 'quest') && curMode !== targetPend) {
+        await switchFn(targetPend);
+        note(pendTowerBlk ? '✅ Boss HK đã hạ → đủ tháp/nghỉ tháp, về Luyện Công' : ('✅ Boss HK đã hạ → trở lại ' + (MODE_VI[targetPend] || targetPend)));
         return true;
       }
     }
