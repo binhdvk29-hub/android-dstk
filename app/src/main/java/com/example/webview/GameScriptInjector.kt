@@ -3823,7 +3823,12 @@ var __vlmRestoreScrolls = function (saved) {
   },120);
 })();
 """.trimIndent()
-        patched = patched + "\n" + vaAssistJs
+        val iifeCloseIdx = patched.lastIndexOf("})();")
+        patched = if (iifeCloseIdx >= 0) {
+            patched.substring(0, iifeCloseIdx) + "\n" + vaAssistJs + "\n" + patched.substring(iifeCloseIdx)
+        } else {
+            patched + "\n" + vaAssistJs
+        }
 
         return patched
     }

@@ -750,7 +750,7 @@ class GameAutoPilot(
         private const val TICK_MS = 25_000L
         private const val FULL_EVERY = 5L
         private const val SWEEP_7M_MS = 7L * 60L * 1000L
-        const val SCRIPT_VER = "vlmauto-123"
+        const val SCRIPT_VER = "vlmauto-124"
         const val KNB_NGAY_MAX = 1000
     }
 
@@ -1380,6 +1380,10 @@ class GameAutoPilot(
       if (typeof localEquipmentJobs !== 'undefined' && localEquipmentJobs && localEquipmentJobs.size > 0) return true;
       if (typeof localProgressionPointsQueue !== 'undefined' && localProgressionPointsQueue &&
           localProgressionPointsQueue.entries && localProgressionPointsQueue.entries.length > 0) return true;
+      var lvTx = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
+        ? window.__VLM_GAME_STATE__.getLive()
+        : null;
+      if (lvTx && (lvTx.rewardBusy || lvTx.pendingTx || lvTx.storageFrozen || lvTx.jobsBusy)) return true;
     } catch (eTx) {
       return true;
     }
@@ -9034,13 +9038,15 @@ class GameAutoPilot(
             note('🏙️ Xong việc tại Biện Kinh' + (rsTxt ? ' (' + rsTxt + ')' : '') + ' → quay lại ' + (rm === 'tower' ? 'Leo Tháp' : (rm === 'quest' ? 'Dã Tẩu' : 'Luyện Công')));
             return;
           }
-          if (Date.now() - trip.leavingSince < 40000) {
-            trip.leaving = true;
-            scheduleFastTownTick(1200);
+          if (!(crA && crA.reason === 'no_state')) {
+            if (Date.now() - trip.leavingSince < 40000) {
+              trip.leaving = true;
+              scheduleFastTownTick(1200);
+              return;
+            }
+            A.townTrip = null;
             return;
           }
-          A.townTrip = null;
-          return;
         }
         var ltRes = null;
         try { if (typeof gaTown.leaveTown === 'function') ltRes = gaTown.leaveTown(); } catch (eLt) {}
@@ -9086,7 +9092,7 @@ class GameAutoPilot(
           }
           trip.runningSteps = true;
           try {
-            var invNowA = (typeof o !== 'undefined' && o && Array.isArray(o.inv)) ? o.inv.length : 0;
+            var invNowA = (liveWb && typeof liveWb.invCount === 'number') ? liveWb.invCount : 0;
             if (A.cfg.autoSellTown && typeof gaTown.sellTownTrash === 'function') {
               await waitTxIdle(3500);
               A.txCooldownUntil = 0;
@@ -9157,13 +9163,13 @@ class GameAutoPilot(
       }
     }
     if (ingame && isTownBlk() && !A.busy && !isGameTxBusy() && !(liveWb && (liveWb.town || liveWb.inDg || liveWb.inSat || liveWb.inBattlefield || liveWb.inWorldBossArena || liveWb.inVa || liveWb.dead || (liveWb.tpCd || 0) > 0))) {
-      var invLenA = (typeof o !== 'undefined' && o && Array.isArray(o.inv)) ? o.inv.length : 0;
-      var invMaxA = (typeof INV_MAX === 'number' && INV_MAX > 0) ? INV_MAX : 60;
-      var invNearA = Boolean(A.cfg.autoSellTown && (invLenA >= 50 || (invMaxA > 0 && invLenA >= invMaxA - 3)));
+      var invLenA = (liveWb && typeof liveWb.invCount === 'number') ? liveWb.invCount : 0;
+      var invMaxA = (liveWb && typeof liveWb.invMax === 'number' && liveWb.invMax > 0) ? liveWb.invMax : 60;
+      var invNearA = Boolean(A.cfg.autoSellTown && invMaxA > 0 && invLenA >= invMaxA - 1);
       var bagZeroBackoffA = Boolean(A.bagZeroSellAt && Date.now() - A.bagZeroSellAt < 10 * 60000 && invLenA <= (A.bagZeroSellInv || 0));
       var twSafeA = !(liveWb && liveWb.inTower) || (invNearA && !((typeof liveWb.towerEnemyHpPct === 'number') && liveWb.towerEnemyHpPct >= 1 && liveWb.towerEnemyHpPct <= 85));
       var startTripA = function (rs, fromBagFull) {
-        var rm = (liveWb && liveWb.inTower) ? 'tower' : ((typeof o !== 'undefined' && o && o.mode === 'quest') ? 'quest' : 'farm');
+        var rm = (liveWb && liveWb.inTower) ? 'tower' : ((liveWb && liveWb.mode === 'quest') ? 'quest' : 'farm');
         var nowT = Date.now();
         A.townTrip = { active: true, returnMode: rm, reason: rs, fromBagFull: Boolean(fromBagFull), startedAt: nowT, readyAt: 0, doneSteps: false, runningSteps: false, notes: [], leaving: false, lastActionAt: nowT };
         A.lastTownFullTripAt = nowT;
@@ -9192,6 +9198,7 @@ class GameAutoPilot(
             startTripA(wEx ? 'Đổi bộ HKC' : (wSg ? 'Bán HKC thừa' : (wGf ? 'Nhận quà ngày' : 'Mở thưởng')), false);
             return;
           }
+          if (!A.lastTownPendTripAt) A.lastTownPendTripAt = Date.now();
           var wPd = typeof gaTown.hasTownPending === 'function' && gaTown.hasTownPending();
           if (wPd && Date.now() - (A.lastTownPendTripAt || 0) >= 60 * 60000) {
             startTripA('Cất ngựa / Ghép đồ', false);
@@ -9213,6 +9220,16 @@ class GameAutoPilot(
           A.stuckInTownSince = 0;
           note('🏙️ Tự rời Biện Kinh → ' + (wantRetA === 'tower' ? 'Leo Tháp' : (wantRetA === 'quest' ? 'Dã Tẩu' : 'Luyện Công')));
           return;
+        }
+        if (wrA && wrA.reason === 'no_state') {
+          try { if (gaTown && typeof gaTown.leaveTown === 'function') gaTown.leaveTown(); } catch (eLtW) {}
+          try { var bkFbA = document.getElementById('bBack'); if (bkFbA && !bkFbA.disabled) bkFbA.click(); } catch (eBkW) {}
+          var lvAfterA = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function') ? window.__VLM_GAME_STATE__.getLive() : null;
+          if (lvAfterA && !lvAfterA.town) {
+            A.stuckInTownSince = 0;
+            note('🏙️ Tự rời Biện Kinh → ' + (wantRetA === 'tower' ? 'Leo Tháp' : (wantRetA === 'quest' ? 'Dã Tẩu' : 'Luyện Công')));
+            return;
+          }
         }
         A.stuckInTownSince = Date.now() - 2500;
         scheduleFastTownTick(2000);
