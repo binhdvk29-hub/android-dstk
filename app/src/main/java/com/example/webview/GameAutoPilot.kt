@@ -750,7 +750,7 @@ class GameAutoPilot(
         private const val TICK_MS = 25_000L
         private const val FULL_EVERY = 5L
         private const val SWEEP_7M_MS = 7L * 60L * 1000L
-        const val SCRIPT_VER = "vlmauto-121"
+        const val SCRIPT_VER = "vlmauto-122"
         const val KNB_NGAY_MAX = 1000
     }
 
@@ -2003,7 +2003,7 @@ class GameAutoPilot(
       A.worldBossSchedNextAt = nowMs + (hasWbNotice ? 60000 : 300000);
     }
 
-    var wbPrevKey = 'vlm_wb_prev_mode:' + String((window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.read === 'function' && (window.__VLM_GAME_STATE__.read() || {}).name) || 'default');
+    var wbPrevKey = 'vlm_wb_prev_mode:' + String((window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function' && ((window.__VLM_GAME_STATE__.getLive() || {}).characterId || (window.__VLM_GAME_STATE__.getLive() || {}).name)) || 'default');
     var readWbPrev = function () { try { return sessionStorage.getItem(wbPrevKey) || ''; } catch (e) { return ''; } };
     var writeWbPrev = function (m) {
       try {
@@ -2069,7 +2069,7 @@ class GameAutoPilot(
             A.worldBossHkPrev = null;
             writeWbPrev('');
             if (prevWbM && (prevWbM === 'farm' || prevWbM === 'tower' || prevWbM === 'quest')) {
-              var livePost = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.read === 'function') ? window.__VLM_GAME_STATE__.read() : null;
+              var livePost = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function') ? window.__VLM_GAME_STATE__.getLive() : null;
               var towerCdBlk = Boolean(
                 prevWbM === 'tower' && A.cfg.towerAfterLimitMode !== 'keep' && (
                   (livePost && livePost.towerDailyCapped === true) ||
@@ -2103,7 +2103,7 @@ class GameAutoPilot(
       var pendingPrev = A.worldBossHkPrev || readWbPrev();
       A.worldBossHkPrev = null;
       writeWbPrev('');
-      var livePend = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.read === 'function') ? window.__VLM_GAME_STATE__.read() : null;
+      var livePend = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function') ? window.__VLM_GAME_STATE__.getLive() : null;
       var pendTowerBlk = Boolean(
         pendingPrev === 'tower' && A.cfg.towerAfterLimitMode !== 'keep' && (
           (livePend && livePend.towerDailyCapped === true) ||
@@ -8999,7 +8999,12 @@ class GameAutoPilot(
       var trip = A.townTrip;
       var finishTripA = async function (rsTxt) {
         var rm = trip.returnMode || 'farm';
+        if (!trip.leavingSince) trip.leavingSince = Date.now();
         if (window.__VLM_TOWN_RUNNER__ && typeof window.__VLM_TOWN_RUNNER__.confirmReturn === 'function') {
+          if (isGameTxBusy() && Date.now() - trip.leavingSince < 12000) {
+            trip.leaving = true;
+            return;
+          }
           var crA = null;
           try { crA = await window.__VLM_TOWN_RUNNER__.confirmReturn(rm, 6); } catch (eCr) {}
           if (crA && crA.returned) {
@@ -9008,7 +9013,7 @@ class GameAutoPilot(
             note('🏙️ Xong việc tại Biện Kinh' + (rsTxt ? ' (' + rsTxt + ')' : '') + ' → quay lại ' + (rm === 'tower' ? 'Leo Tháp' : (rm === 'quest' ? 'Dã Tẩu' : 'Luyện Công')));
             return;
           }
-          if (Date.now() - trip.startedAt < 45000) {
+          if (Date.now() - trip.leavingSince < 40000) {
             trip.leaving = true;
             return;
           }
@@ -9017,7 +9022,7 @@ class GameAutoPilot(
         }
         var ltRes = null;
         try { if (typeof gaTown.leaveTown === 'function') ltRes = gaTown.leaveTown(); } catch (eLt) {}
-        if (ltRes && !ltRes.ok && ltRes.reason === 'cooldown_or_dead' && Date.now() - trip.startedAt < 40000) {
+        if (ltRes && !ltRes.ok && ltRes.reason === 'cooldown_or_dead' && Date.now() - trip.leavingSince < 40000) {
           trip.leaving = true;
           return;
         }
@@ -9102,7 +9107,7 @@ class GameAutoPilot(
         return;
       }
     }
-    if (ingame && isTownBlk() && !A.busy && !isGameTxBusy() && !(liveWb && (liveWb.inDg || liveWb.inSat || liveWb.inBattlefield || liveWb.inWorldBossArena || liveWb.inVa || liveWb.dead || (liveWb.tpCd || 0) > 0))) {
+    if (ingame && isTownBlk() && !A.busy && !isGameTxBusy() && !(liveWb && (liveWb.town || liveWb.inDg || liveWb.inSat || liveWb.inBattlefield || liveWb.inWorldBossArena || liveWb.inVa || liveWb.dead || (liveWb.tpCd || 0) > 0))) {
       var invLenA = (typeof o !== 'undefined' && o && Array.isArray(o.inv)) ? o.inv.length : 0;
       var invMaxA = (typeof INV_MAX === 'number' && INV_MAX > 0) ? INV_MAX : 60;
       var invNearA = Boolean(A.cfg.autoSellTown && (invLenA >= 45 || (invMaxA > 0 && invLenA >= invMaxA - 3)));
@@ -9132,12 +9137,12 @@ class GameAutoPilot(
         }
       }
     }
-    // Auto-Exit Town Watchdog: không để nhân vật đứng khóa chết trong Biện Kinh khi không có townTrip / thao tác tay
+    // Auto-Exit Town Watchdog: tách đồng hồ stuckInTownSince khỏi isGameTxBusy() để nhịp sync 5s không reset đồng hồ về 0
     if (ingame && (!A.townTrip || !A.townTrip.active) && liveWb && liveWb.town && !A.busy && !liveWb.dead &&
-        !liveWb.inWorldBossArena && !liveWb.inVa && !isGameTxBusy() && !isUserControlling(6000)) {
+        !liveWb.inWorldBossArena && !liveWb.inVa && !isUserControlling(6000)) {
       if (!A.stuckInTownSince) A.stuckInTownSince = Date.now();
-      if (Date.now() - A.stuckInTownSince >= 8000 && window.__VLM_TOWN_RUNNER__ && typeof window.__VLM_TOWN_RUNNER__.confirmReturn === 'function') {
-        A.stuckInTownSince = Date.now();
+      if (Date.now() - A.stuckInTownSince >= 8000 && !isGameTxBusy() &&
+          window.__VLM_TOWN_RUNNER__ && typeof window.__VLM_TOWN_RUNNER__.confirmReturn === 'function') {
         var wantRetA = (A.cfg.dt && liveWb.dtToday < (liveWb.dtLimit || 40)) ? 'quest'
           : (((A.cfg.thap || A.cfg.thapNeDon) && A.cfg.towerAfterLimitMode !== 'keep' && liveWb.towerDailyCapped !== true && !(A.cfg.towerAntiStuck && A.towerStuckUntil > Date.now())) ? 'tower' : 'farm');
         var wrA = await window.__VLM_TOWN_RUNNER__.confirmReturn(wantRetA, 6).catch(function () { return null; });
@@ -9146,6 +9151,7 @@ class GameAutoPilot(
           note('🏙️ Tự rời Biện Kinh → ' + (wantRetA === 'tower' ? 'Leo Tháp' : (wantRetA === 'quest' ? 'Dã Tẩu' : 'Luyện Công')));
           return;
         }
+        A.stuckInTownSince = Date.now() - 5000;
       }
     } else {
       A.stuckInTownSince = 0;
