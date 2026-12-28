@@ -750,7 +750,7 @@ class GameAutoPilot(
         private const val TICK_MS = 25_000L
         private const val FULL_EVERY = 5L
         private const val SWEEP_7M_MS = 7L * 60L * 1000L
-        const val SCRIPT_VER = "vlmauto-122"
+        const val SCRIPT_VER = "vlmauto-123"
         const val KNB_NGAY_MAX = 1000
     }
 
@@ -1253,6 +1253,7 @@ class GameAutoPilot(
     }
     if (window.__vlmTickTimer) { clearInterval(window.__vlmTickTimer); window.__vlmTickTimer = 0; }
     if (window.__vlmTickDelayTimer) { clearTimeout(window.__vlmTickDelayTimer); window.__vlmTickDelayTimer = 0; }
+    if (window.__vlmFastTownTimer) { clearTimeout(window.__vlmFastTownTimer); window.__vlmFastTownTimer = 0; }
     if (window.__vlmOrbitTimer) { clearTimeout(window.__vlmOrbitTimer); clearInterval(window.__vlmOrbitTimer); window.__vlmOrbitTimer = 0; }
     if (window.__vlmAutoBtnTimer) { clearInterval(window.__vlmAutoBtnTimer); window.__vlmAutoBtnTimer = 0; }
     if (window.__vlmAssistTimer) { clearInterval(window.__vlmAssistTimer); window.__vlmAssistTimer = 0; }
@@ -1395,6 +1396,21 @@ class GameAutoPilot(
       A.txBusy = false;
       A.txCooldownUntil = Date.now() + cd;
     }
+  }
+
+  async function waitTxIdle(maxWaitMs) {
+    var deadline = Date.now() + ((maxWaitMs | 0) > 0 ? (maxWaitMs | 0) : 4000);
+    while (Date.now() < deadline && (A.txBusy || isGameTxBusy())) {
+      await sleep(200);
+    }
+  }
+
+  function scheduleFastTownTick(ms) {
+    if (window.__vlmFastTownTimer) return;
+    window.__vlmFastTownTimer = setTimeout(function () {
+      window.__vlmFastTownTimer = 0;
+      tick().catch(function () {});
+    }, Math.max(400, ms | 0));
   }
 
   function buildCoalescedLogText(rawText, dupCount) {
@@ -8898,6 +8914,9 @@ class GameAutoPilot(
   }
 
   async function tick() {
+    if (A.tickRunning) return;
+    A.tickRunning = true;
+    try {
     if (!A.cfg.on) return;
     if (window.__vlmManualPauseUntil && Date.now() < window.__vlmManualPauseUntil) {
       A.antiLagStuckSince = 0;
@@ -9001,8 +9020,10 @@ class GameAutoPilot(
         var rm = trip.returnMode || 'farm';
         if (!trip.leavingSince) trip.leavingSince = Date.now();
         if (window.__VLM_TOWN_RUNNER__ && typeof window.__VLM_TOWN_RUNNER__.confirmReturn === 'function') {
+          if (isGameTxBusy()) await waitTxIdle(2500);
           if (isGameTxBusy() && Date.now() - trip.leavingSince < 12000) {
             trip.leaving = true;
+            scheduleFastTownTick(1200);
             return;
           }
           var crA = null;
@@ -9015,6 +9036,7 @@ class GameAutoPilot(
           }
           if (Date.now() - trip.leavingSince < 40000) {
             trip.leaving = true;
+            scheduleFastTownTick(1200);
             return;
           }
           A.townTrip = null;
@@ -9024,6 +9046,7 @@ class GameAutoPilot(
         try { if (typeof gaTown.leaveTown === 'function') ltRes = gaTown.leaveTown(); } catch (eLt) {}
         if (ltRes && !ltRes.ok && ltRes.reason === 'cooldown_or_dead' && Date.now() - trip.leavingSince < 40000) {
           trip.leaving = true;
+          scheduleFastTownTick(1200);
           return;
         }
         A.townTrip = null;
@@ -9045,64 +9068,90 @@ class GameAutoPilot(
           if (liveWb && liveWb.inTower && typeof gaTown.exitTowerForWb === 'function') try { gaTown.exitTowerForWb(); } catch (eEx) {}
           else if (typeof gaTown.goTown === 'function') try { gaTown.goTown(); } catch (eGt) {}
         }
-        if (A.townTrip) return;
+        if (A.townTrip) {
+          scheduleFastTownTick(1200);
+          return;
+        }
       } else if (isTownBlk()) {
         if (Date.now() - trip.startedAt > 22000) { await finishTripA('quá giờ xác nhận thành'); }
+        else { scheduleFastTownTick(1200); }
         return;
       } else {
         if (!trip.readyAt) trip.readyAt = Date.now();
         if (!Array.isArray(trip.notes)) trip.notes = [];
-        var stepIdxA = trip.stepIdx | 0;
-        if (stepIdxA < 4) {
-          if (stepIdxA === 0) {
+        if (!trip.doneSteps) {
+          if (trip.runningSteps) {
+            scheduleFastTownTick(1200);
+            return;
+          }
+          trip.runningSteps = true;
+          try {
+            var invNowA = (typeof o !== 'undefined' && o && Array.isArray(o.inv)) ? o.inv.length : 0;
             if (A.cfg.autoSellTown && typeof gaTown.sellTownTrash === 'function') {
-              if (A.txBusy || Date.now() < (A.txCooldownUntil || 0)) return;
-              var srT = await runWithTxLock(function () { return gaTown.sellTownTrash().catch(function () { return null; }); }, 6000);
-              if (srT && srT.ok && srT.sold > 0) trip.notes.push('bán ' + srT.sold + ' món');
+              await waitTxIdle(3500);
+              A.txCooldownUntil = 0;
+              var srT = await runWithTxLock(function () { return gaTown.sellTownTrash().catch(function () { return null; }); }, 400);
+              if (srT && srT.ok) {
+                if (srT.sold > 0) {
+                  A.bagZeroSellAt = 0;
+                  A.bagZeroSellInv = 0;
+                  trip.notes.push('bán ' + srT.sold + ' món');
+                } else if (trip.fromBagFull) {
+                  A.bagZeroSellAt = Date.now();
+                  A.bagZeroSellInv = invNowA;
+                }
+              }
+              await sleep(200);
             }
-            trip.stepIdx = 1;
-            trip.doneNotes = trip.notes.join(', ');
-            return;
-          }
-          if (stepIdxA === 1) {
-            if (keepGoldSetIds.length > 0 && typeof gaTown.exchangeGoldSets === 'function') {
-              if (A.txBusy || Date.now() < (A.txCooldownUntil || 0)) return;
-              var exT = await runWithTxLock(function () { return gaTown.exchangeGoldSets(keepGoldSetIds).catch(function () { return null; }); }, 6000);
+            if (keepGoldSetIds.length > 0 && typeof gaTown.exchangeGoldSets === 'function' &&
+                (typeof gaTown.hasCompleteGoldSet !== 'function' || gaTown.hasCompleteGoldSet(keepGoldSetIds))) {
+              await waitTxIdle(3500);
+              A.txCooldownUntil = 0;
+              var exT = await runWithTxLock(function () { return gaTown.exchangeGoldSets(keepGoldSetIds).catch(function () { return null; }); }, 400);
               if (exT && exT.exchanged > 0) { A.lastGoldSetAt = Date.now(); trip.notes.push('đổi ' + exT.exchanged + ' bộ HKC (+' + exT.kim + ' KNB)'); }
+              await sleep(200);
             }
-            trip.stepIdx = 2;
-            trip.doneNotes = trip.notes.join(', ');
-            return;
-          }
-          if (stepIdxA === 2) {
-            if (sgGrps.length > 0 && typeof gaTown.sellSharedGoldByGroups === 'function') {
-              if (A.txBusy || Date.now() < (A.txCooldownUntil || 0)) return;
-              var gsT = await runWithTxLock(function () { return gaTown.sellSharedGoldByGroups(sgGrps, keepGoldSetIds).catch(function () { return null; }); }, 5000);
+            if (sgGrps.length > 0 && typeof gaTown.sellSharedGoldByGroups === 'function' &&
+                (typeof gaTown.hasSellableSharedGold !== 'function' || gaTown.hasSellableSharedGold(sgGrps, keepGoldSetIds))) {
+              await waitTxIdle(3500);
+              A.txCooldownUntil = 0;
+              var gsT = await runWithTxLock(function () { return gaTown.sellSharedGoldByGroups(sgGrps, keepGoldSetIds).catch(function () { return null; }); }, 400);
               if (gsT && gsT.sold > 0) { A.lastSellGoldSetsAt = Date.now(); trip.notes.push('bán ' + gsT.sold + ' HKC thừa'); }
+              await sleep(200);
             }
-            trip.stepIdx = 3;
-            trip.doneNotes = trip.notes.join(', ');
-            return;
-          }
-          if (stepIdxA === 3) {
             if (A.buffNeedsTown) {
+              await waitTxIdle(3500);
+              A.txCooldownUntil = 0;
               try { A.lastBuffUseAt = {}; A.lastBuffBuyAt = {}; await checkAutoUseBuffsV622(); A.buffNeedsTown = false; } catch (eBfA) {}
             }
-            if (A.cfg.qua && typeof gaTown.claimGifts === 'function') {
+            if (A.cfg.qua && typeof gaTown.claimGifts === 'function' &&
+                (!liveWb || !liveWb.qua || liveWb.qua.login > 0 || liveWb.qua.lvms > 0)) {
+              await waitTxIdle(3500);
+              A.txCooldownUntil = 0;
               try { await gaTown.claimGifts(true, true); A.lastGiftTownAt = Date.now(); } catch (eGfA) {}
             }
-            if (A.cfg.pd && typeof gaTown.openChest === 'function') {
+            if (A.cfg.pd && typeof gaTown.openChest === 'function' &&
+                (!liveWb || !liveWb.qua || liveWb.qua.chest > 0)) {
+              await waitTxIdle(3500);
+              A.txCooldownUntil = 0;
               try { await gaTown.openChest(); } catch (ePdA) {}
             }
-            if (A.cfg.autoRewards) { try { A.rewardsNextAt = 0; A.rewardsNeedsTown = false; await checkRewardsAuto(); } catch (eRwA) {} }
-            trip.stepIdx = 4;
-            trip.doneSteps = true;
-            trip.doneNotes = trip.notes.join(', ');
-            return;
+            if (A.cfg.autoRewards && A.rewardsNeedsTown) {
+              await waitTxIdle(3500);
+              A.txCooldownUntil = 0;
+              try { A.rewardsNextAt = 0; A.rewardsNeedsTown = false; await checkRewardsAuto(); } catch (eRwA) {}
+            }
+          } finally {
+            trip.runningSteps = false;
           }
+          trip.doneSteps = true;
+          trip.doneNotes = trip.notes.join(', ');
+          A.lastTownPendTripAt = Date.now();
         }
-        if (typeof gaTown.hasTownPending === 'function' && gaTown.hasTownPending() && Date.now() - trip.readyAt < 1800) return;
-        if (Date.now() - trip.readyAt < 25000 && isGameTxBusy()) return;
+        if (typeof gaTown.hasTownPending === 'function' && gaTown.hasTownPending()) {
+          var pendUntilA = Date.now() + 1000;
+          while (Date.now() < pendUntilA && gaTown.hasTownPending()) { await sleep(200); }
+        }
         await finishTripA(trip.doneNotes || trip.reason);
         return;
       }
@@ -9110,30 +9159,44 @@ class GameAutoPilot(
     if (ingame && isTownBlk() && !A.busy && !isGameTxBusy() && !(liveWb && (liveWb.town || liveWb.inDg || liveWb.inSat || liveWb.inBattlefield || liveWb.inWorldBossArena || liveWb.inVa || liveWb.dead || (liveWb.tpCd || 0) > 0))) {
       var invLenA = (typeof o !== 'undefined' && o && Array.isArray(o.inv)) ? o.inv.length : 0;
       var invMaxA = (typeof INV_MAX === 'number' && INV_MAX > 0) ? INV_MAX : 60;
-      var invNearA = Boolean(A.cfg.autoSellTown && (invLenA >= 45 || (invMaxA > 0 && invLenA >= invMaxA - 3)));
+      var invNearA = Boolean(A.cfg.autoSellTown && (invLenA >= 50 || (invMaxA > 0 && invLenA >= invMaxA - 3)));
+      var bagZeroBackoffA = Boolean(A.bagZeroSellAt && Date.now() - A.bagZeroSellAt < 10 * 60000 && invLenA <= (A.bagZeroSellInv || 0));
       var twSafeA = !(liveWb && liveWb.inTower) || (invNearA && !((typeof liveWb.towerEnemyHpPct === 'number') && liveWb.towerEnemyHpPct >= 1 && liveWb.towerEnemyHpPct <= 85));
-      var startTripA = function (rs) {
+      var startTripA = function (rs, fromBagFull) {
         var rm = (liveWb && liveWb.inTower) ? 'tower' : ((typeof o !== 'undefined' && o && o.mode === 'quest') ? 'quest' : 'farm');
-        A.townTrip = { active: true, returnMode: rm, reason: rs, startedAt: Date.now(), readyAt: 0, doneSteps: false, stepIdx: 0, notes: [], leaving: false, lastActionAt: Date.now() };
-        A.lastTownFullTripAt = Date.now();
+        var nowT = Date.now();
+        A.townTrip = { active: true, returnMode: rm, reason: rs, fromBagFull: Boolean(fromBagFull), startedAt: nowT, readyAt: 0, doneSteps: false, runningSteps: false, notes: [], leaving: false, lastActionAt: nowT };
+        A.lastTownFullTripAt = nowT;
+        A.lastTownPendTripAt = nowT;
         if (liveWb && liveWb.inTower && typeof gaTown.exitTowerForWb === 'function') try { gaTown.exitTowerForWb(); } catch (eEx2) {}
         else if (typeof gaTown.goTown === 'function') try { gaTown.goTown(); } catch (eGt2) {}
+        scheduleFastTownTick(1200);
         note('🏙️ Về Biện Kinh (' + rs + ') → sẽ quay lại ' + (rm === 'tower' ? 'Leo Tháp' : (rm === 'quest' ? 'Dã Tẩu' : 'Luyện Công')));
       };
-      if (invNearA && twSafeA && Date.now() - (A.lastTownFullTripAt || 0) >= 45000) {
-        startTripA('Bán đồ ' + invLenA + '/' + invMaxA);
+      if (invNearA && !bagZeroBackoffA && twSafeA && Date.now() - (A.lastTownFullTripAt || 0) >= 120000) {
+        startTripA('Bán đồ ' + invLenA + '/' + invMaxA, true);
         return;
       }
-      if (!(liveWb && liveWb.inTower) && Date.now() - (A.lastTownFullTripAt || 0) >= 180000) {
-        var wEx = keepGoldSetIds.length > 0 && typeof gaTown.hasCompleteGoldSet === 'function' && gaTown.hasCompleteGoldSet(keepGoldSetIds);
-        var wSg = sgGrps.length > 0 && typeof gaTown.hasSellableSharedGold === 'function' && gaTown.hasSellableSharedGold(sgGrps, keepGoldSetIds);
-        var wPd = typeof gaTown.hasTownPending === 'function' && gaTown.hasTownPending();
-        var wBf = Boolean(A.buffNeedsTown);
-        var wGf = Boolean(A.cfg.qua && Date.now() - (A.lastGiftTownAt || 0) > 30 * 60000);
-        var wRw = Boolean(A.cfg.autoRewards && A.rewardsNeedsTown);
-        if (wEx || wSg || wPd || wBf || wGf || wRw) {
-          startTripA(wEx ? 'Đổi bộ HKC' : (wSg ? 'Bán HKC thừa' : (wBf ? 'Dùng/mua Buff' : (wGf ? 'Nhận quà ngày' : (wRw ? 'Mở thưởng' : 'Cất ngựa / Ghép đồ')))));
+      if (!(liveWb && liveWb.inTower)) {
+        if (A.buffNeedsTown && Date.now() - (A.lastTownBuffTripAt || 0) >= 10 * 60000) {
+          A.lastTownBuffTripAt = Date.now();
+          startTripA('Dùng/mua Buff', false);
           return;
+        }
+        if (Date.now() - (A.lastTownFullTripAt || 0) >= 30 * 60000) {
+          var wEx = keepGoldSetIds.length > 0 && typeof gaTown.hasCompleteGoldSet === 'function' && gaTown.hasCompleteGoldSet(keepGoldSetIds);
+          var wSg = sgGrps.length > 0 && typeof gaTown.hasSellableSharedGold === 'function' && gaTown.hasSellableSharedGold(sgGrps, keepGoldSetIds);
+          var wGf = Boolean(liveWb && liveWb.qua && ((A.cfg.qua && (liveWb.qua.login > 0 || liveWb.qua.lvms > 0)) || (A.cfg.pd && liveWb.qua.chest > 0)));
+          var wRw = Boolean(A.cfg.autoRewards && A.rewardsNeedsTown);
+          if (wEx || wSg || wGf || wRw) {
+            startTripA(wEx ? 'Đổi bộ HKC' : (wSg ? 'Bán HKC thừa' : (wGf ? 'Nhận quà ngày' : 'Mở thưởng')), false);
+            return;
+          }
+          var wPd = typeof gaTown.hasTownPending === 'function' && gaTown.hasTownPending();
+          if (wPd && Date.now() - (A.lastTownPendTripAt || 0) >= 60 * 60000) {
+            startTripA('Cất ngựa / Ghép đồ', false);
+            return;
+          }
         }
       }
     }
@@ -9141,7 +9204,7 @@ class GameAutoPilot(
     if (ingame && (!A.townTrip || !A.townTrip.active) && liveWb && liveWb.town && !A.busy && !liveWb.dead &&
         !liveWb.inWorldBossArena && !liveWb.inVa && !isUserControlling(6000)) {
       if (!A.stuckInTownSince) A.stuckInTownSince = Date.now();
-      if (Date.now() - A.stuckInTownSince >= 8000 && !isGameTxBusy() &&
+      if (Date.now() - A.stuckInTownSince >= 4000 && !isGameTxBusy() &&
           window.__VLM_TOWN_RUNNER__ && typeof window.__VLM_TOWN_RUNNER__.confirmReturn === 'function') {
         var wantRetA = (A.cfg.dt && liveWb.dtToday < (liveWb.dtLimit || 40)) ? 'quest'
           : (((A.cfg.thap || A.cfg.thapNeDon) && A.cfg.towerAfterLimitMode !== 'keep' && liveWb.towerDailyCapped !== true && !(A.cfg.towerAntiStuck && A.towerStuckUntil > Date.now())) ? 'tower' : 'farm');
@@ -9151,7 +9214,10 @@ class GameAutoPilot(
           note('🏙️ Tự rời Biện Kinh → ' + (wantRetA === 'tower' ? 'Leo Tháp' : (wantRetA === 'quest' ? 'Dã Tẩu' : 'Luyện Công')));
           return;
         }
-        A.stuckInTownSince = Date.now() - 5000;
+        A.stuckInTownSince = Date.now() - 2500;
+        scheduleFastTownTick(2000);
+      } else {
+        scheduleFastTownTick(2000);
       }
     } else {
       A.stuckInTownSince = 0;
@@ -9392,6 +9458,9 @@ class GameAutoPilot(
         A.pendingTick = false;
         setTimeout(function () { tick().catch(function () {}); }, 180);
       }
+    }
+    } finally {
+      A.tickRunning = false;
     }
   }
 
@@ -11297,12 +11366,6 @@ class GameAutoPilot(
     var bridge = window.__VLM_EXTRAS__;
     if (!bridge || typeof bridge.getRewardInfo !== 'function') return;
     var gaRwA = window.__VLM_GAME_ACTIONS__;
-    if (gaRwA && typeof gaRwA.isTownOnlyActive === 'function' && gaRwA.isTownOnlyActive() &&
-        typeof gaRwA.isTownReady === 'function' && !gaRwA.isTownReady()) {
-      A.rewardsNeedsTown = true;
-      A.rewardsNextAt = nowWall + 60000;
-      return;
-    }
     if (typeof bridge.inCombatInstance === 'function' && bridge.inCombatInstance()) {
       A.rewardsNextAt = nowWall + 30000;
       return;
@@ -11316,6 +11379,18 @@ class GameAutoPilot(
     try {
       var infoRes = await bridge.getRewardInfo();
       if (!infoRes || !infoRes.ok) {
+        A.rewardsNextAt = Date.now() + 5 * 60000;
+        return;
+      }
+      var hasClaimableA = Boolean(infoRes.dhbOpenable || infoRes.hbOpenable || infoRes.achReady > 0);
+      if (!hasClaimableA) {
+        A.rewardsNeedsTown = false;
+        A.rewardsNextAt = Date.now() + 30 * 60000;
+        return;
+      }
+      if (gaRwA && typeof gaRwA.isTownOnlyActive === 'function' && gaRwA.isTownOnlyActive() &&
+          typeof gaRwA.isTownReady === 'function' && !gaRwA.isTownReady()) {
+        A.rewardsNeedsTown = true;
         A.rewardsNextAt = Date.now() + 5 * 60000;
         return;
       }
@@ -11343,6 +11418,7 @@ class GameAutoPilot(
           return;
         }
       }
+      A.rewardsNeedsTown = false;
       A.rewardsNextAt = Date.now() + 30 * 60000;
     } catch (eRw) {
     } finally {
