@@ -10,7 +10,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class V622PortedFeaturesTest {
 
     @Test
@@ -39,7 +42,9 @@ class V622PortedFeaturesTest {
             };
             var rD = function () { return 0; };
             function tickCombat(A) {
-              !(l.stunT > 0) && !actorActionLocked(v) &&
+              l.atkT = Math.max(0, (l.atkT || 0) - A);
+              ($1() && Ah(A),
+                !(l.stunT > 0) && !actorActionLocked(v) &&
                 !(hA() && !l.manTgt) &&
                 (l.atkT <= 0 && (l.atkT = oD()))));
             }
@@ -207,7 +212,7 @@ class V622PortedFeaturesTest {
         assertTrue(script.contains("dtCanUseLdt"))
         assertTrue(script.contains("mode_finish_farm"))
         assertTrue(script.contains("st_wait_sync"))
-        assertTrue(script.contains("vlmauto-107"))
+        assertTrue(script.contains("vlmauto-121"))
         assertTrue(script.contains("submitDaTauGoldIfReady"))
         assertTrue(script.contains("__vlmManualPauseUntil"))
         assertTrue(script.contains("world-boss-native-hud"))
@@ -224,8 +229,13 @@ class V622PortedFeaturesTest {
         val fakeGameSource = """
             var rD = function () {};
             var D_ = function (A) {};
+            var localTradeApi = async function (url, options) {
+              throw new Error("Không thể kết nối máy chủ.");
+            };
             var jd = () => (o.tgtPri === "near" ? "near" : o.tgtPri || o.bossFirst ? "hk" : "near");
               hk: (s) => (s.goldBoss ? 2 : s.cls === "boss" ? 1 : 0),
+              l.atkT = Math.max(0, (l.atkT || 0) - A);
+              ($1() && Ah(A),
                   !(l.stunT > 0) && !actorActionLocked(v) &&
                     !(hA() && !l.manTgt) &&
                     (l.atkT <= 0 && (l.atkT = oD()))));
@@ -314,7 +324,7 @@ class V622PortedFeaturesTest {
         assertTrue(fpsScript.contains("__VLM_MASK_NATIVE__"))
         assertTrue(fpsScript.contains("RTCPeerConnection"))
 
-        val patchedCode = GameScriptInjector.patchGameScriptSource("var a = 1;")
+        val patchedCode = patchedGame
         assertTrue(patchedCode.contains("submitDaTauGoldIfReady"))
         assertTrue(patchedCode.contains("dtGoldReady"))
         assertTrue(patchedCode.contains("typeof T4 === \"number\""))

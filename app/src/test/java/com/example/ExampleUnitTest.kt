@@ -78,13 +78,12 @@ class ExampleUnitTest {
   @Test
   fun testNewLoginUiScript() {
     val loginScript = com.example.webview.GameScriptInjector.buildAutoLoginStepScript(0, "binhdvk29", "pass123")
-    assertTrue("Must check visibility of inputs/modals", loginScript.contains("function isVisible(el)"))
+    assertTrue("Must check visibility of elements", loginScript.contains("__vlmIsVisEl"))
     assertFalse("Must NOT use /\\b(hidden/ regex that breaks Tailwind overflow-hidden", loginScript.contains("(hidden|d-none"))
-    assertTrue("Must click 'bat dau tro choi' first", loginScript.contains("bat dau tro choi"))
-    assertTrue("Must support 'mat ma' password label", loginScript.contains("mat ma"))
-    assertTrue("Must ignore 'hien mat' show-password checkbox", loginScript.contains("hien mat"))
-    assertTrue("Must check 'nho tai khoan' checkbox", loginScript.contains("nho tai khoan"))
-    assertTrue("Must click 'xac dinh' submit button", loginScript.contains("xac dinh"))
-    assertTrue("Must score submit button below passInput", loginScript.contains("findLoginSubmitButton"))
+    assertTrue("Must detect #accountGate", loginScript.contains("accountGate"))
+    assertTrue("Must fill #accountUsername", loginScript.contains("accountUsername"))
+    assertTrue("Must fill #accountPassword", loginScript.contains("accountPassword"))
+    assertTrue("Must handle #tabLockBox", loginScript.contains("tabLockBox"))
+    assertTrue("Must handle #appLoading watchdog", loginScript.contains("appLoading"))
   }
 }

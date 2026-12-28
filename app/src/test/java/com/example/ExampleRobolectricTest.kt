@@ -36,7 +36,7 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("Võ Lâm Idle", appName)
+    assertEquals("Đông Sơn Tái Khởi", appName)
   }
 
   @Test
@@ -76,7 +76,7 @@ class ExampleRobolectricTest {
     val loaded1 = AutoConfig.fromJson(prefs.getAutoConfig(1))
 
     assertTrue(loaded0.on)
-    assertFalse(loaded0.theGiaoDich)
+    assertTrue(loaded0.theGiaoDich)
     assertTrue(loaded0.pb)
     assertFalse(loaded0.dt)
     assertTrue(loaded0.thapNeDon)
@@ -161,8 +161,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("auto_orbit_style_melee").performScrollTo().assertIsDisplayed().performClick()
     composeTestRule.onNodeWithTag("auto_check_qht").performScrollTo().assertIsDisplayed().performClick()
     composeTestRule.onNodeWithTag("auto_check_qhtMua").performScrollTo().assertIsDisplayed().performClick()
-    composeTestRule.onNodeWithText("Quế Hoa Tửu hết thì dùng trong túi").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("auto_check_qhtMua").assertTextEquals("… túi hết thì mua (20 KNB khóa)")
+    composeTestRule.onNodeWithText("Quế Hoa Tửu (60p)").assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("save_auto_config_button").assertIsDisplayed().performClick()
     assertEquals(1, savedSingleTab)
@@ -207,10 +206,10 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithTag("auto_detected_sect_label")
       .performScrollTo()
-      .assertTextEquals("Môn phái: Thiếu Lâm • Chọn chiêu chính 9x:")
+      .assertTextEquals("Cấu hình Leo Tháp • Môn phái: Thiếu Lâm")
     composeTestRule.onNodeWithTag("auto_orbit_resolved_label")
       .performScrollTo()
-      .assertTextEquals("Chưa chọn chiêu chính — hãy chọn chiêu 9x để xác định cách di chuyển")
+      .assertTextEquals("Tầm đánh: Tự động nhận diện theo Môn phái & Chiêu chính khi vào Tháp")
 
     composeTestRule.onNodeWithTag("auto_main_skill_dropdown").performScrollTo().performClick()
     composeTestRule.waitForIdle()
@@ -225,7 +224,7 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithTag("auto_orbit_resolved_label")
       .performScrollTo()
-      .assertTextEquals("Cách di chuyển cho chiêu đã chọn: Đánh xa (vòng rộng, theo nhịp)")
+      .assertTextEquals("Tầm đánh: Đánh xa (giữ cự ly 400, bước 20°)")
 
     composeTestRule.onNodeWithTag("save_auto_config_button").performClick()
     assertEquals("vo tuong tram", savedCfg?.thapMainSkill)
@@ -246,7 +245,7 @@ class ExampleRobolectricTest {
       vm.saveAutoConfig(1, cfgTab1)
 
       assertEquals(800, AutoConfig.fromJson(prefs.getAutoConfig(0)).knbMua)
-      assertFalse(AutoConfig.fromJson(prefs.getAutoConfig(0)).theGiaoDich)
+      assertTrue(AutoConfig.fromJson(prefs.getAutoConfig(0)).theGiaoDich)
       assertEquals(100, AutoConfig.fromJson(prefs.getAutoConfig(1)).knbMua)
       assertFalse(AutoConfig.fromJson(prefs.getAutoConfig(1)).theGiaoDich)
 
@@ -255,8 +254,8 @@ class ExampleRobolectricTest {
 
       for (i in 0 until 3) {
         val loaded = AutoConfig.fromJson(prefs.getAutoConfig(i))
-        assertTrue(loaded.on)
-        assertFalse(loaded.theGiaoDich)
+        assertFalse(loaded.on) // saveAllAutoConfig preserves each tab's existing on/off state
+        assertTrue(loaded.theGiaoDich)
         assertTrue(loaded.qht)
         assertFalse(loaded.dt)
         assertEquals(1000, loaded.knbMua)
@@ -440,11 +439,7 @@ class ExampleRobolectricTest {
           onSetTabCount = {},
           onMarkTabCountWarned = {},
           appVersionName = "1.0",
-          updateState = com.example.update.UpdateUiState.Idle,
           onCheckUpdate = {},
-          onStartDownload = {},
-          onInstallUpdate = {},
-          onOpenReleases = {},
           onDismiss = {},
           onInteract = {},
           isHideMap = false,
