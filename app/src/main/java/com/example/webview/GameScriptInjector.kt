@@ -371,27 +371,33 @@ object GameScriptInjector {
                         window.__vlmRwHealthPending = false;
                     });
                 };
+                var __vlmLiveRw = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
+                    ? window.__VLM_GAME_STATE__.getLive()
+                    : null;
+                var __vlmProtectedRw = Boolean(__vlmLiveRw && (__vlmLiveRw.inVa || __vlmLiveRw.inVuotAi || __vlmLiveRw.vaPreparing || __vlmLiveRw.inWorldBossArena));
                 if (rwCnt >= 3) {
-                    var rwMaxWaitMs = 180000;
-                    var rwSinceMaxRel = rwLastRelAt ? (nowRw - rwLastRelAt) : rwMaxWaitMs;
-                    if (rwSinceMaxRel >= rwMaxWaitMs) {
-                        try {
-                            sessionStorage.setItem('__vlm_rw_reload_cnt', '0');
-                            sessionStorage.setItem('__vlm_rw_reload_at', String(nowRw));
-                            sessionStorage.setItem('__vlm_rw_reload_win_start', String(nowRw));
-                        } catch (eRwRst) {}
-                        rwCnt = 0;
-                        rwWinStart = nowRw;
-                        rwTriggerHealthReload("🔄 Tự dọn khóa giao dịch cũ (vltk_reward_pending) & tải lại tab...");
-                        return "REWARD_BLOCKER_DEADLOCK_RELOAD";
-                    }
-                    if (!window.__vlmRewardMaxWarned) {
-                        window.__vlmRewardMaxWarned = true;
-                        if (window.AndroidBridge && window.AndroidBridge.onGameLog) {
-                            window.AndroidBridge.onGameLog(tabIdx, "⚠️ Khóa giao dịch lặp lại 3 lần/10 phút — tự dọn & tải lại sau 3 phút...");
+                    if (!__vlmProtectedRw) {
+                        var rwMaxWaitMs = 180000;
+                        var rwSinceMaxRel = rwLastRelAt ? (nowRw - rwLastRelAt) : rwMaxWaitMs;
+                        if (rwSinceMaxRel >= rwMaxWaitMs) {
+                            try {
+                                sessionStorage.setItem('__vlm_rw_reload_cnt', '0');
+                                sessionStorage.setItem('__vlm_rw_reload_at', String(nowRw));
+                                sessionStorage.setItem('__vlm_rw_reload_win_start', String(nowRw));
+                            } catch (eRwRst) {}
+                            rwCnt = 0;
+                            rwWinStart = nowRw;
+                            rwTriggerHealthReload("🔄 Tự dọn khóa giao dịch cũ (vltk_reward_pending) & tải lại tab...");
+                            return "REWARD_BLOCKER_DEADLOCK_RELOAD";
                         }
+                        if (!window.__vlmRewardMaxWarned) {
+                            window.__vlmRewardMaxWarned = true;
+                            if (window.AndroidBridge && window.AndroidBridge.onGameLog) {
+                                window.AndroidBridge.onGameLog(tabIdx, "⚠️ Khóa giao dịch lặp lại 3 lần/10 phút — tự dọn & tải lại sau 3 phút...");
+                            }
+                        }
+                        return "REWARD_BLOCKER_MAXED";
                     }
-                    return "REWARD_BLOCKER_MAXED";
                 }
                 if (rwBlocker.isStaleStopped) {
                     if (!window.__vlmStaleStoppedWarned) {
@@ -403,17 +409,19 @@ object GameScriptInjector {
                     return "STALE_STOPPED";
                 }
                 if (rwBlocker.isDeadlock) {
-                    var rwBackoffMs = rwCnt === 0 ? 6000 : (rwCnt === 1 ? 15000 : 30000);
-                    var rwWaitMs = rwBackoffMs > 6000 ? rwBackoffMs : 6000;
-                    var rwSinceRel = rwLastRelAt ? (nowRw - rwLastRelAt) : rwWaitMs;
-                    if (elapsedRw >= rwWaitMs && rwSinceRel >= rwBackoffMs) {
-                        if (rwCnt >= 1) rwClearStalePendingKeys();
-                        rwTriggerHealthReload("⚠️ Lỗi khóa giao dịch (nhân vật đã thay đổi) — tự tải lại tab...");
-                        return "REWARD_BLOCKER_DEADLOCK_RELOAD";
+                    if (!__vlmProtectedRw) {
+                        var rwBackoffMs = rwCnt === 0 ? 6000 : (rwCnt === 1 ? 15000 : 30000);
+                        var rwWaitMs = rwBackoffMs > 6000 ? rwBackoffMs : 6000;
+                        var rwSinceRel = rwLastRelAt ? (nowRw - rwLastRelAt) : rwWaitMs;
+                        if (elapsedRw >= rwWaitMs && rwSinceRel >= rwBackoffMs) {
+                            if (rwCnt >= 1) rwClearStalePendingKeys();
+                            rwTriggerHealthReload("⚠️ Lỗi khóa giao dịch (nhân vật đã thay đổi) — tự tải lại tab...");
+                            return "REWARD_BLOCKER_DEADLOCK_RELOAD";
+                        }
+                        return "REWARD_BLOCKER_DEADLOCK_WAIT";
                     }
-                    return "REWARD_BLOCKER_DEADLOCK_WAIT";
                 }
-                if (elapsedRw >= 75000 && (!rwLastRelAt || nowRw - rwLastRelAt >= 15000)) {
+                if (!__vlmProtectedRw && elapsedRw >= 75000 && (!rwLastRelAt || nowRw - rwLastRelAt >= 15000)) {
                     if (window.__vlmRwHealthPending) return "REWARD_BLOCKER_WAIT";
                     window.__vlmRwHealthPending = true;
                     fetch('/api/health', { cache: 'no-store' }).then(function(r) {
@@ -4134,7 +4142,7 @@ var __vlmRestoreScrolls = function (saved) {
                     window.__vlmEmptyMapSince = 0;
                     return 'TOWN_OR_DEAD';
                 }
-                if (live && (live.inTransition || live.inWorldBossArena || live.inVa || live.rewardBusy || live.pendingTx || live.storageFrozen || live.jobsBusy || live.mapAvailable === false)) {
+                if (live && (live.inTransition || live.inWorldBossArena || live.inVa || live.inVuotAi || live.vaPreparing || live.rewardBusy || live.pendingTx || live.storageFrozen || live.jobsBusy || live.mapAvailable === false)) {
                     window.__vlmEmptyMapSince = 0;
                 } else if (live && live.enemyCount === 0 && live.rawEnemyCount === 0 &&
                            !(document.body && document.body.classList && document.body.classList.contains('u20win'))) {
@@ -4169,7 +4177,7 @@ var __vlmRestoreScrolls = function (saved) {
                 } else {
                     window.__vlmEmptyMapSince = 0;
                 }
-                if (live && (live.inWb || live.inDg)) {
+                if (live && (live.inWb || live.inDg || live.inWorldBossArena || live.inVa || live.inVuotAi || live.vaPreparing)) {
                     st.stillSince = 0;
                     return 'IN_WEEKLY_BOSS';
                 }
