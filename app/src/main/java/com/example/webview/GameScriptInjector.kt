@@ -131,7 +131,17 @@ object GameScriptInjector {
                                 overlay: ch,
                                 retryBtn: ch.querySelector ? ch.querySelector('#localRewardRetry') : null,
                                 text: txt,
-                                isDeadlock: isDeadlockText(txt)
+                                isDeadlock: isDeadlockText(txt),
+                                isStaleStopped: false
+                            };
+                        }
+                        if (/tab hoặc thiết bị khác|đã dừng đồng bộ/i.test(txt)) {
+                            return {
+                                overlay: ch,
+                                retryBtn: null,
+                                text: txt,
+                                isDeadlock: false,
+                                isStaleStopped: true
                             };
                         }
                     }
@@ -322,11 +332,7 @@ object GameScriptInjector {
                             cleared++;
                         }
                     } catch (eRwClr) {}
-                    try {
-                        if (window.localGameStorage && typeof window.localGameStorage.unfreeze === 'function') {
-                            window.localGameStorage.unfreeze();
-                        }
-                    } catch (eRwUf) {}
+                    // Intentionally do NOT call localGameStorage.unfreeze() before reload so stale local save cannot overwrite server
                     return cleared;
                 };
                 var rwRecordReload = function() {
@@ -387,18 +393,43 @@ object GameScriptInjector {
                     }
                     return "REWARD_BLOCKER_MAXED";
                 }
+                if (rwBlocker.isStaleStopped) {
+                    if (!window.__vlmStaleStoppedWarned) {
+                        window.__vlmStaleStoppedWarned = true;
+                        if (window.AndroidBridge && window.AndroidBridge.onGameLog) {
+                            window.AndroidBridge.onGameLog(tabIdx, "⚠️ Tab dừng đồng bộ (nhân vật đang mở ở tab/thiết bị khác) — không tự reload.");
+                        }
+                    }
+                    return "STALE_STOPPED";
+                }
                 if (rwBlocker.isDeadlock) {
                     var rwBackoffMs = rwCnt === 0 ? 6000 : (rwCnt === 1 ? 15000 : 30000);
                     var rwWaitMs = rwBackoffMs > 6000 ? rwBackoffMs : 6000;
                     var rwSinceRel = rwLastRelAt ? (nowRw - rwLastRelAt) : rwWaitMs;
                     if (elapsedRw >= rwWaitMs && rwSinceRel >= rwBackoffMs) {
+                        if (rwCnt >= 1) rwClearStalePendingKeys();
                         rwTriggerHealthReload("⚠️ Lỗi khóa giao dịch (nhân vật đã thay đổi) — tự tải lại tab...");
                         return "REWARD_BLOCKER_DEADLOCK_RELOAD";
                     }
                     return "REWARD_BLOCKER_DEADLOCK_WAIT";
                 }
-                if (elapsedRw >= 45000 && (!rwLastRelAt || nowRw - rwLastRelAt >= 12000)) {
-                    rwTriggerHealthReload("⚠️ Giao dịch chưa xác nhận quá 45s — tự tải lại tab...");
+                if (elapsedRw >= 75000 && (!rwLastRelAt || nowRw - rwLastRelAt >= 15000)) {
+                    if (window.__vlmRwHealthPending) return "REWARD_BLOCKER_WAIT";
+                    window.__vlmRwHealthPending = true;
+                    fetch('/api/health', { cache: 'no-store' }).then(function(r) {
+                        window.__vlmRwHealthPending = false;
+                        if (r && r.ok) {
+                            rwRecordReload();
+                            __vlmBumpRecoveryCount();
+                            if (window.AndroidBridge && window.AndroidBridge.onGameLog) {
+                                window.AndroidBridge.onGameLog(tabIdx, "⚠️ Giao dịch chưa xác nhận quá 75s — tự tải lại tab...");
+                            }
+                            if (window.AndroidBridge && window.AndroidBridge.onGameKickedDetected) {
+                                window.AndroidBridge.onGameKickedDetected(tabIdx);
+                            }
+                            try { location.reload(); } catch (eRwRelOk2) {}
+                        }
+                    }).catch(function() { window.__vlmRwHealthPending = false; });
                     return "REWARD_BLOCKER_RELOAD_TIMEOUT";
                 }
                 var rwBtn = rwBlocker.retryBtn;
@@ -1444,6 +1475,9 @@ window.__VLM_GAME_BUFFS__ = {
     if (typeof o === "undefined" || !o || !o.fac || !Array.isArray(o.inv)) {
       return { ok: false, reason: "no_char" };
     }
+    if (typeof localTownOnlyEnabled === "function" && localTownOnlyEnabled() && typeof localTownReady === "function" && !localTownReady()) {
+      return { ok: false, reason: "need_town" };
+    }
     if ((typeof localRewardBusy !== "undefined" && localRewardBusy) ||
         (typeof localRewardPending === "function" && localRewardPending()) ||
         (window.localGameStorage && window.localGameStorage.frozen) ||
@@ -1460,6 +1494,10 @@ window.__VLM_GAME_BUFFS__ = {
   buyAndUseFromKtc: async function (itemKey, reqQty) {
     if (typeof o === "undefined" || !o || !o.fac) {
       return { ok: false, reason: "no_char" };
+    }
+    if ((itemKey === "tt" || itemKey === "ttsp" || itemKey === "qht") &&
+        typeof localTownOnlyEnabled === "function" && localTownOnlyEnabled() && typeof localTownReady === "function" && !localTownReady()) {
+      return { ok: false, reason: "need_town" };
     }
     if (window.__vlmKtcBuyBusy) return { ok: false, reason: "busy" };
     if (typeof localRewardBusy !== "undefined" && localRewardBusy) return { ok: false, reason: "reward_busy" };
@@ -1551,15 +1589,17 @@ window.__VLM_GAME_STATE__ = {
     const dthtCount = safe(function () { return typeof N === "function" ? (N("misc", "dtht") | 0) : 0; }, 0);
     const dtFinishUsed = safe(function () { return dtProg ? (Number(dtProg.finishUsed) || 0) : 0; }, 0);
     const dtTaskSig = safe(function () {
-      const t = dtProg && dtProg.cur;
+      const t = dtProg && (dtProg.task || dtProg.cur);
       if (!t) return "";
-      return [dtProg.today | 0, t.t || "", t.z != null ? t.z : "", t.c || "", t.k || "", t.n || "", t.p || 0].join("|");
+      return [dtProg.today | 0, t.t || "", t.zi != null ? t.zi : (t.z != null ? t.z : ""), t.za != null ? t.za : "", t.tid || "", t.need || 0, t.cost || 0].join("|");
     }, "");
     const dtTaskType = safe(function () {
-      return dtProg && dtProg.cur ? String(dtProg.cur.t || "") : "";
+      const t = dtProg && (dtProg.task || dtProg.cur);
+      return t ? String(t.t || "") : "";
     }, "");
     const dtGoldCost = safe(function () {
-      return dtProg && dtProg.cur && dtProg.cur.t === "gold" ? (Number(dtProg.cur.cost) || 0) : 0;
+      const t = dtProg && (dtProg.task || dtProg.cur);
+      return t && t.t === "gold" ? (Number(t.cost) || 0) : 0;
     }, 0);
     const dtGoldReady = safe(function () {
       return Boolean(dtTaskType === "gold" && dtGoldCost > 0 && (Number(o.gold) || 0) >= dtGoldCost);
@@ -1631,10 +1671,22 @@ window.__VLM_GAME_STATE__ = {
       (document.getElementById("sceneTransition") && !document.getElementById("sceneTransition").hidden) ||
       (window.localGameLoading && window.localGameLoading.active)
     );
+    const isInVaNow = function () {
+      return safe(function () {
+        const room = typeof vuotAi !== "undefined" && vuotAi && typeof vuotAi.room === "function" ? vuotAi.room() : null;
+        if (room && room.phase === "active") return true;
+        const b = typeof worldBossNativeClient !== "undefined" && worldBossNativeClient && typeof worldBossNativeClient.battle === "function" ? worldBossNativeClient.battle() : null;
+        if (b && String((b.worldBoss && b.worldBoss.eventId) || "").startsWith("vuotai-")) return true;
+        const hud = document.getElementById("vuotAiHud");
+        return Boolean(hud && !hud.hidden && hud.offsetParent !== null);
+      }, false);
+    };
+    const inVaNow = isInVaNow();
     const inWorldBossArena = Boolean(
-      document.querySelector(".world-boss-native-hud") ||
-      document.getElementById("worldBossArena") ||
-      (typeof l !== "undefined" && l && l.worldBoss && l.worldBoss.eventId)
+      !inVaNow && (
+        document.querySelector(".world-boss-native-hud") ||
+        (typeof worldBossNativeClient !== "undefined" && worldBossNativeClient && typeof worldBossNativeClient.active === "function" && worldBossNativeClient.active())
+      )
     );
     const posX = safe(function () {
       return typeof v !== "undefined" && v && typeof v.x === "number" ? Math.round(v.x) : null;
@@ -1646,11 +1698,19 @@ window.__VLM_GAME_STATE__ = {
     const deadNow = Boolean(typeof l !== "undefined" && l && (l.deadT > 0 || l.trongThuong));
     const wbCanChallenge = safe(function () {
       return typeof d2 === "function" && !d2() &&
-        !(typeof l !== "undefined" && l && l.town && (l.tpCd || 0) > 0) &&
-        !(typeof l !== "undefined" && l && l.battlefield) &&
+        !(typeof l !== "undefined" && l && (l.sat || (l.town && (l.tpCd || 0) > 0) || l.battlefield)) &&
+        !inVaNow && !inWorldBossArena && !rewardBusy &&
         (o.lvl >= 20 || (typeof Q === "function" && Q().stat && Q().stat.reborn > 0)) &&
         typeof I1 === "function" && (I1().wbTries | 0) < (typeof qe === "number" ? qe : 3);
     }, false);
+    const inBoatNow = Boolean(typeof l !== "undefined" && l && l.dg && l.dg.kind === "boat");
+    const jobsBusyNow = Boolean(typeof localEquipmentJobs !== "undefined" && localEquipmentJobs && localEquipmentJobs.size > 0);
+    const mapAvailableNow = safe(function () {
+      if (typeof MapsEngine === "undefined" || typeof MapsEngine.isMapAvailable !== "function") return true;
+      if (curZone === null || typeof k0 === "undefined" || !k0[curZone]) return true;
+      const z = (curAlt > 0 && typeof Un !== "undefined" && Un[curZone] && Un[curZone][curAlt - 1]) ? Un[curZone][curAlt - 1] : k0[curZone];
+      return z ? MapsEngine.isMapAvailable(z.id) !== false : true;
+    }, true);
     const qua = safe(function () {
       if (typeof yh !== "function") return null;
       const y = yh();
@@ -1677,6 +1737,7 @@ window.__VLM_GAME_STATE__ = {
       town: Boolean(typeof l !== "undefined" && l && l.town),
       dead: deadNow,
       inDg: Boolean(typeof l !== "undefined" && l && l.dg),
+      inBoat: inBoatNow,
       inWb: inWbNow,
       wbElapsed: inWbNow ? (Number(l.dg.t) || 0) : 0,
       wbLimit: inWbNow ? (Number(l.dg.limit) || 75) : 75,
@@ -1701,7 +1762,6 @@ window.__VLM_GAME_STATE__ = {
       dtTaskType: dtTaskType,
       dtGoldCost: dtGoldCost,
       dtGoldReady: dtGoldReady,
-      ldtCap: ldtCap,
       dtHardCap: dtHardCap,
       dtCanUseLdt: dtCanUseLdt,
       dtRemaining: dtRemaining,
@@ -1754,21 +1814,18 @@ window.__VLM_GAME_STATE__ = {
       pendingTx: pendingTx,
       rewardBusy: rewardBusy,
       storageFrozen: storageFrozen,
+      jobsBusy: jobsBusyNow,
+      mapAvailable: mapAvailableNow,
       aroundActive: aroundActive,
       kps: Number(o.kps) || 0,
       enemyCount: enemyCount,
       rawEnemyCount: rawEnemyCount,
       inTransition: inTransition,
-      inVa: safe(function () {
-        const room = typeof vuotAi !== "undefined" && vuotAi && typeof vuotAi.room === "function" ? vuotAi.room() : null;
-        const b = typeof worldBossNativeClient !== "undefined" && worldBossNativeClient && typeof worldBossNativeClient.battle === "function" ? worldBossNativeClient.battle() : null;
-        return Boolean((room && (room.state === "active" || room.status === "active" || room.startedAt || room.inBattle)) || (b && (b.mode === "vuot-ai" || b.kind === "vuot-ai" || b.vuotAi)));
-      }, false),
+      inVa: inVaNow,
       inWorldBossArena: inWorldBossArena,
       towerDailyCapped: Boolean(
         window.__VLM_TOWER_DAILY_CAPPED__ &&
-        window.__VLM_TOWER_DAILY_CAPPED__.day === new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10) &&
-        String(window.__VLM_TOWER_DAILY_CAPPED__.slot || "") === (typeof m0 === "undefined" ? "" : String(m0))
+        window.__VLM_TOWER_DAILY_CAPPED__.day === new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10)
       ),
       posX: posX,
       posY: posY,
@@ -1998,7 +2055,7 @@ window.__VLM_GAME_ACTIONS__ = {
     if (l.town) return { ok: true, already: true, ready: this.isTownReady() };
     if (l.deadT > 0 || l.trongThuong) return { ok: false, reason: "cooldown_or_dead" };
     const allowExit = !opts || opts.allowExitTower !== false;
-    const inVaNow = Boolean((typeof vuotAi !== "undefined" && vuotAi && typeof vuotAi.room === "function" && (() => { const r = vuotAi.room(); return r && (r.state === "active" || r.status === "active" || r.startedAt || r.inBattle); })()) || (typeof worldBossNativeClient !== "undefined" && worldBossNativeClient && typeof worldBossNativeClient.battle === "function" && (() => { const b = worldBossNativeClient.battle(); return b && (b.mode === "vuot-ai" || b.kind === "vuot-ai" || b.vuotAi); })()));
+    const inVaNow = Boolean((typeof vuotAi !== "undefined" && vuotAi && typeof vuotAi.room === "function" && (() => { const r = vuotAi.room(); return r && r.phase === "active"; })()) || (typeof worldBossNativeClient !== "undefined" && worldBossNativeClient && typeof worldBossNativeClient.battle === "function" && (() => { const b = worldBossNativeClient.battle(); return b && String((b.worldBoss && b.worldBoss.eventId) || "").startsWith("vuotai-"); })()) || (() => { const h = document.getElementById("vuotAiHud"); return h && !h.hidden && h.offsetParent !== null; })());
     if (l.battlefield || l.__vlmVaState || inVaNow || (l.dg && l.dg.kind === "wb")) return { ok: false, reason: "in_combat_instance" };
     if (l.tower) {
       if (!allowExit || typeof Cs !== "function") return { ok: false, reason: "in_combat_instance" };
@@ -2009,13 +2066,27 @@ window.__VLM_GAME_ACTIONS__ = {
       try { Qt(); } catch (_) {}
     }
     if ((l.tpCd || 0) > 0) return { ok: false, reason: "cooldown_or_dead" };
-    try { nc(true); return { ok: true, going: true }; } catch (err) { return { ok: false, reason: String(err && err.message ? err.message : err) }; }
+    if (window.__VLM_SAVED_AUTO_MAP__ === undefined) window.__VLM_SAVED_AUTO_MAP__ = (o.autoMap !== false);
+    const needForce = Boolean(l.dg || l.tower);
+    try { const pr = nc(needForce); return { ok: true, going: true, promise: pr && typeof pr.then === "function" ? pr : null }; } catch (err) { return { ok: false, reason: String(err && err.message ? err.message : err) }; }
   },
   ensureInTownReady: async function (maxWaitMs, opts) {
     if (!this.isTownOnlyActive() || this.isTownReady()) return { ok: true, ready: true };
-    const inVaNow = Boolean((typeof vuotAi !== "undefined" && vuotAi && typeof vuotAi.room === "function" && (() => { const r = vuotAi.room(); return r && (r.state === "active" || r.status === "active" || r.startedAt || r.inBattle); })()) || (typeof worldBossNativeClient !== "undefined" && worldBossNativeClient && typeof worldBossNativeClient.battle === "function" && (() => { const b = worldBossNativeClient.battle(); return b && (b.mode === "vuot-ai" || b.kind === "vuot-ai" || b.vuotAi); })()));
+    const inVaNow = Boolean((typeof vuotAi !== "undefined" && vuotAi && typeof vuotAi.room === "function" && (() => { const r = vuotAi.room(); return r && r.phase === "active"; })()) || (typeof worldBossNativeClient !== "undefined" && worldBossNativeClient && typeof worldBossNativeClient.battle === "function" && (() => { const b = worldBossNativeClient.battle(); return b && String((b.worldBoss && b.worldBoss.eventId) || "").startsWith("vuotai-"); })()) || (() => { const h = document.getElementById("vuotAiHud"); return h && !h.hidden && h.offsetParent !== null; })());
     if (typeof l !== "undefined" && l && (l.battlefield || l.__vlmVaState || inVaNow || (l.dg && l.dg.kind === "wb") || l.deadT > 0 || l.trongThuong)) {
       return { ok: false, reason: "in_combat_instance" };
+    }
+    const allowExit = !opts || opts.allowExitTower !== false;
+    if (typeof l !== "undefined" && l && (l.tower || (l.dg && l.dg.kind !== "wb"))) {
+      if (!allowExit) return { ok: false, reason: "in_combat_instance" };
+      try {
+        if (l.tower && typeof Cs === "function") await Promise.race([Promise.resolve(Cs(false)), new Promise(function (r) { setTimeout(r, 5000); })]);
+        else if (l.dg && l.dg.kind !== "wb" && typeof Qt === "function") await Promise.race([Promise.resolve(Qt()), new Promise(function (r) { setTimeout(r, 5000); })]);
+      } catch (_) {}
+      const exDeadline = Date.now() + 2500;
+      while (typeof l !== "undefined" && l && (l.tower || l.dg) && Date.now() < exDeadline) {
+        await new Promise(function (r) { setTimeout(r, 200); });
+      }
     }
     const cdDeadline = Date.now() + 5500;
     while (typeof l !== "undefined" && l && !l.town && (l.tpCd || 0) > 0 && Date.now() < cdDeadline) {
@@ -2023,6 +2094,9 @@ window.__VLM_GAME_ACTIONS__ = {
     }
     const g = this.goTown(opts);
     if (!g || !g.ok) return { ok: false, reason: (g && g.reason) || "go_town_failed" };
+    if (g.promise) {
+      try { await Promise.race([g.promise, new Promise(function (r) { setTimeout(r, 7000); })]); } catch (_) {}
+    }
     const deadline = Date.now() + Math.max(1000, Number(maxWaitMs) || 12000);
     while (Date.now() < deadline) {
       if (this.isTownReady()) return { ok: true, ready: true };
@@ -2034,7 +2108,12 @@ window.__VLM_GAME_ACTIONS__ = {
     if (typeof o === "undefined" || !o || !o.fac || typeof en !== "function") return { ok: false, reason: "no_fn" };
     if (typeof l === "undefined" || !l || !l.town) return { ok: true, left: false, reason: "not_in_town" };
     if (l.deadT > 0 || l.trongThuong || (l.tpCd || 0) > 0) return { ok: false, reason: "cooldown_or_dead" };
-    try { en(); return { ok: true, left: true }; } catch (err) { return { ok: false, reason: String(err && err.message ? err.message : err) }; }
+    try {
+      const pr = en();
+      return { ok: true, left: true, promise: pr && typeof pr.then === "function" ? pr : null };
+    } catch (err) {
+      return { ok: false, reason: String(err && err.message ? err.message : err) };
+    }
   },
   hasSellableSharedGold: function (grpList, keepSetIds) {
     try {
@@ -2082,10 +2161,13 @@ window.__VLM_GAME_ACTIONS__ = {
       const enabledKeys = (Array.isArray(setIds) ? setIds : []).map(function (sid) { return idToKey[String(sid || "").trim()] || String(sid || "").trim(); }).filter(Boolean);
       if (!enabledKeys.length) return false;
       const rej = window.__VLM_GOLD_SET_REJECTED__ instanceof Set ? window.__VLM_GOLD_SET_REJECTED__ : null;
+      const failCd = window.__VLM_GOLD_SET_FAIL_CD__ || null;
+      const nowCd = Date.now();
       for (const set of GOLD_SET_EXCHANGE) {
         if (!enabledKeys.includes(set.key)) continue;
         const pieces = goldSetPieces(set);
         if (!pieces.length) continue;
+        const pickedIds = [];
         let complete = true;
         for (const piece of pieces) {
           const found = o.inv.find(function (it) {
@@ -2095,8 +2177,13 @@ window.__VLM_GAME_ACTIONS__ = {
             return !(rej && eid && rej.has(eid));
           });
           if (!found) { complete = false; break; }
+          pickedIds.push(String(found.equipmentId || found.uid || ""));
         }
-        if (complete) return true;
+        if (complete) {
+          const cdKey = set.key + ":" + pickedIds.join(",");
+          if (failCd && (failCd[cdKey] || 0) > nowCd) continue;
+          return true;
+        }
       }
       return false;
     } catch (_) { return false; }
@@ -2259,7 +2346,11 @@ window.__VLM_GAME_ACTIONS__ = {
       const chk = goldSetCheck(picked);
       if (!chk || chk.error) continue;
       const ids = picked.map(function (it) { return it.equipmentId; });
+      const failCd = (window.__VLM_GOLD_SET_FAIL_CD__ = window.__VLM_GOLD_SET_FAIL_CD__ || {});
+      const cdKey = set.key + ":" + ids.join(",");
+      if ((failCd[cdKey] || 0) > Date.now()) continue;
       try {
+        if (typeof localRewardAction === "function") localRewardAction.lastError = "";
         const res = await localEquipmentCommand("gold-set-exchange", [ids], function () {
           const r = typeof goldSetExchange === "function" ? goldSetExchange(picked) : { ok: false, msg: "no_fn" };
           if (r && r.ok) o.knb = (o.knb || 0) + (Number(r.kim) || set.kim || 0);
@@ -2270,20 +2361,18 @@ window.__VLM_GAME_ACTIONS__ = {
           totalKim += Number(res.kim) || set.kim || 0;
           used++;
           doneSets.push(set.n);
+          delete failCd[cdKey];
           window.__VLM_GOLD_SET_QUOTA__ = { used: used, daily: daily, day: dayNow, slot: slotNow, at: Date.now() };
         } else {
-          const msg = String((res && (res.msg || res.error)) || "");
+          const msg = String((res && (res.msg || res.error)) || (typeof localRewardAction === "function" && localRewardAction.lastError) || "");
           errors.push(set.n + ": " + msg);
           if (/tối đa|giới hạn|10 bộ|hôm nay/i.test(msg)) {
             used = daily;
             window.__VLM_GOLD_SET_QUOTA__ = { used: daily, daily: daily, day: dayNow, slot: slotNow, at: Date.now() };
             break;
           }
-          if (/giftcode|gm|quà|không nhận/i.test(msg)) {
-            for (const it of picked) {
-              const eid = String(it.equipmentId || it.uid || "");
-              if (eid) rej.add(eid);
-            }
+          if (/giftcode|gm|quà|không nhận|không hợp lệ/i.test(msg)) {
+            failCd[cdKey] = Date.now() + 900000;
           }
         }
       } catch (err) {
@@ -2294,11 +2383,8 @@ window.__VLM_GAME_ACTIONS__ = {
           window.__VLM_GOLD_SET_QUOTA__ = { used: daily, daily: daily, day: dayNow, slot: slotNow, at: Date.now() };
           break;
         }
-        if (/giftcode|gm|quà|không nhận/i.test(msg)) {
-          for (const it of picked) {
-            const eid = String(it.equipmentId || it.uid || "");
-            if (eid) rej.add(eid);
-          }
+        if (/giftcode|gm|quà|không nhận|không hợp lệ/i.test(msg)) {
+          failCd[cdKey] = Date.now() + 900000;
         }
       }
     }
@@ -2345,8 +2431,10 @@ window.__VLM_GAME_ACTIONS__ = {
       const cap = typeof qe === "number" ? qe : 3;
       const lvlOk = o.lvl >= 20 || (typeof Q === "function" && Q().stat && Q().stat.reborn > 0);
       const tpBlocked = Boolean(typeof l !== "undefined" && l && l.town && (l.tpCd || 0) > 0);
-      const inBf = Boolean(typeof l !== "undefined" && l && l.battlefield);
-      if (!d2() && !tpBlocked && !inBf && lvlOk && r && (r.wbTries | 0) < cap) {
+      const inBf = Boolean(typeof l !== "undefined" && l && (l.battlefield || l.sat));
+      const inVa = Boolean((typeof vuotAi !== "undefined" && vuotAi && typeof vuotAi.room === "function" && (() => { const rm = vuotAi.room(); return rm && rm.phase === "active"; })()) || (typeof worldBossNativeClient !== "undefined" && worldBossNativeClient && typeof worldBossNativeClient.battle === "function" && (() => { const b = worldBossNativeClient.battle(); return b && String((b.worldBoss && b.worldBoss.eventId) || "").startsWith("vuotai-"); })()));
+      const rwBusy = Boolean(typeof localRewardBusy !== "undefined" && localRewardBusy);
+      if (!d2() && !tpBlocked && !inBf && !inVa && !rwBusy && lvlOk && r && (r.wbTries | 0) < cap) {
         wu();
         return { ok: true, challenged: true };
       }
@@ -2360,6 +2448,10 @@ window.__VLM_GAME_ACTIONS__ = {
       return { ok: false, reason: "no_fn" };
     }
     try {
+      const townBlockedG = typeof localTownOnlyEnabled === "function" && localTownOnlyEnabled() && typeof localTownReady === "function" && !localTownReady();
+      if (townBlockedG && window.localGameAuth && window.localGameStorage) {
+        return { ok: false, reason: "need_town", claimed: [] };
+      }
       const y = yh();
       const claimed = [];
       if (wantLogin && (y.login | 0) > 0 && typeof Wv === "function") {
@@ -2367,12 +2459,9 @@ window.__VLM_GAME_ACTIONS__ = {
         claimed.push("điểm danh");
       }
       if (wantLvms && (y.lvms | 0) > 0) {
-        const townBlockedLv = typeof localTownOnlyEnabled === "function" && localTownOnlyEnabled() && typeof localTownReady === "function" && !localTownReady();
         if (window.localGameAuth && window.localGameStorage && typeof localRewardAction === "function") {
-          if (!townBlockedLv) {
-            await localRewardAction("/api/reward-wallet/claim", { slot: m0, mode: "level", level: "all" });
-            claimed.push("mốc cấp");
-          }
+          await localRewardAction("/api/reward-wallet/claim", { slot: m0, mode: "level", level: "all" });
+          claimed.push("mốc cấp");
         } else if (typeof go === "function" && typeof gh === "function") {
           for (const [lv] of go()) gh(lv);
           if (typeof ${'$'} === "function") ${'$'}();
@@ -2386,17 +2475,20 @@ window.__VLM_GAME_ACTIONS__ = {
   },
   openChest: async function () {
     if (typeof o === "undefined" || !o || !o.fac || typeof yh !== "function" || typeof bh !== "function") {
-      return { ok: false, reason: "no_fn" };
+      return { ok: false, reason: "no_fn", n: 0 };
+    }
+    if (typeof localTownOnlyEnabled === "function" && localTownOnlyEnabled() && typeof localTownReady === "function" && !localTownReady()) {
+      return { ok: false, reason: "need_town", n: 0 };
     }
     try {
       const y = yh();
       if ((y.chest | 0) > 0) {
         await bh();
-        return { ok: true, opened: 1 };
+        return { ok: true, opened: 1, n: 1 };
       }
-      return { ok: true, opened: 0 };
+      return { ok: true, opened: 0, n: 0 };
     } catch (err) {
-      return { ok: false, reason: String(err && err.message ? err.message : err) };
+      return { ok: false, reason: String(err && err.message ? err.message : err), n: 0 };
     }
   },
   useDaTauTicketIfReady: async function (maxUses) {
@@ -2469,7 +2561,7 @@ window.__VLM_GAME_ACTIONS__ = {
         return { ok: false, reason: "busy" };
       }
       const dt = nA();
-      const cur = dt && dt.cur;
+      const cur = dt && (dt.task || dt.cur);
       if (!cur || cur.t !== "gold") return { ok: true, submitted: false, reason: "not_gold_task" };
       const cost = Number(cur.cost) || 0;
       if (cost <= 0 || (Number(o.gold) || 0) < cost) {
@@ -2598,18 +2690,24 @@ window.__VLM_WORLD_BOSS__ = {
         hudEnded = true;
       }
     }
+    const isVaClient = Boolean(
+      (typeof vuotAi !== "undefined" && vuotAi && typeof vuotAi.room === "function" && (() => { const r = vuotAi.room(); return r && r.phase === "active"; })()) ||
+      (typeof worldBossNativeClient !== "undefined" && worldBossNativeClient && typeof worldBossNativeClient.battle === "function" && (() => { const b = worldBossNativeClient.battle(); return b && String((b.worldBoss && b.worldBoss.eventId) || "").startsWith("vuotai-"); })()) ||
+      (() => { const h = document.getElementById("vuotAiHud"); return h && !h.hidden && h.offsetParent !== null; })()
+    );
     const nativeActive = Boolean(
+      !isVaClient &&
       typeof worldBossNativeClient !== "undefined" &&
       worldBossNativeClient &&
       typeof worldBossNativeClient.active === "function" &&
       worldBossNativeClient.active()
     );
     const inArena = Boolean(
-      hud ||
-      document.querySelector(".world-boss-world") ||
-      document.getElementById("worldBossArena") ||
-      nativeActive ||
-      (typeof l !== "undefined" && l && l.worldBoss && l.worldBoss.eventId)
+      !isVaClient && (
+        hud ||
+        document.querySelector(".world-boss-world") ||
+        nativeActive
+      )
     );
     const inTown = Boolean(typeof l !== "undefined" && l && l.town);
     const backBtn = document.getElementById("bBack");
@@ -2667,26 +2765,47 @@ window.__VLM_WORLD_BOSS__ = {
       return { ok: false, reason: String(err && err.message ? err.message : err) };
     }
   },
-  leaveInstanceIfNeeded: function () {
+  leaveInstanceIfNeeded: async function () {
     if (typeof l === "undefined" || !l) return false;
     let exited = false;
-    if (l.tower && typeof Cs === "function") { Cs(false); exited = true; }
-    if (l.dg && typeof Qt === "function") { Qt(); exited = true; }
-    if (l.sat && typeof zs === "function") { zs(); exited = true; }
+    try {
+      if (l.tower && typeof Cs === "function") { await Promise.race([Promise.resolve(Cs(false)), new Promise((r) => setTimeout(r, 4000))]); exited = true; }
+      if (l.dg && typeof Qt === "function") { await Promise.race([Promise.resolve(Qt()), new Promise((r) => setTimeout(r, 4000))]); exited = true; }
+      if (l.sat) {
+        if (typeof localEquipmentSourceActive === "function" && localEquipmentSourceActive() && typeof localEquipmentSourceCommand === "function") {
+          await Promise.race([Promise.resolve(localEquipmentSourceCommand("activity-leave")), new Promise((r) => setTimeout(r, 4000))]);
+        } else if (typeof Qt === "function") {
+          await Promise.race([Promise.resolve(Qt()), new Promise((r) => setTimeout(r, 4000))]);
+        }
+        exited = true;
+      }
+      if (exited) {
+        const dl = Date.now() + 3000;
+        while ((l.tower || l.dg || l.sat) && Date.now() < dl) {
+          await new Promise((r) => setTimeout(r, 200));
+        }
+      }
+    } catch (_) {}
     return exited;
   },
   openAndJoin: async function () {
     if (typeof N1 !== "function") return { ok: false, reason: "no_fn" };
-    this.leaveInstanceIfNeeded();
+    await this.leaveInstanceIfNeeded();
     N1("world-boss");
     for (let i = 0; i < 12; i++) {
       await new Promise((r) => setTimeout(r, 250));
-      const btn = document.getElementById("worldBossJoin");
-      if (btn && !btn.disabled) {
-        btn.click();
+      const joinBtn = document.getElementById("worldBossJoin");
+      if (joinBtn && !joinBtn.disabled) {
+        joinBtn.click();
         return { ok: true, joined: true };
       }
-      if (document.getElementById("worldBossArena") || document.querySelector(".world-boss-native-hud")) {
+      const enterArenaBtn = document.getElementById("worldBossArena");
+      if (enterArenaBtn && !enterArenaBtn.disabled && enterArenaBtn.offsetParent !== null) {
+        enterArenaBtn.click();
+        return { ok: true, joined: true, enteredArena: true };
+      }
+      const locNow = this.getLocalState();
+      if (locNow.inArena || document.querySelector(".world-boss-native-hud")) {
         return { ok: true, alreadyIn: true };
       }
     }
@@ -2712,10 +2831,14 @@ window.__VLM_WORLD_BOSS__ = {
         typeof localEquipmentSourceCommand === "function" &&
         typeof localEquipmentSourceActive === "function" &&
         localEquipmentSourceActive()) {
-      try {
-        await localEquipmentSourceCommand("sync");
-        synced = true;
-      } catch (_) {}
+      for (let si = 0; si < 2; si++) {
+        try {
+          await localEquipmentSourceCommand("sync");
+          synced = true;
+        } catch (_) {}
+        if (typeof l !== "undefined" && l && l.town) break;
+        if (si === 0) await new Promise((r) => setTimeout(r, 1000));
+      }
     }
     this.closeArenaIfEnded();
     try {
@@ -3334,8 +3457,11 @@ var __vlmRestoreScrolls = function (saved) {
 
         val towerCapAnchor = "if (Number.isSafeInteger(outcome.towerDailyCapped)) {"
         val towerCapRepl =
-            "if (Number.isSafeInteger(outcome.towerDailyCapped)) {\n" +
-            "    try { window.__VLM_TOWER_DAILY_CAPPED__ = { count: outcome.towerDailyCapped, day: new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10), slot: typeof m0 === \"undefined\" ? \"\" : String(m0), at: Date.now() }; } catch {}"
+            "if (Array.isArray(outcome.messages) && outcome.messages.some(function(msg){ return String(msg || \"\").indexOf(\"đã nhận thưởng lần đầu đủ\") >= 0; })) {\n" +
+            "    try { window.__VLM_TOWER_DAILY_CAPPED__ = { count: 2000, day: new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10), at: Date.now() }; } catch {}\n" +
+            "  }\n" +
+            "  if (Number.isSafeInteger(outcome.towerDailyCapped)) {\n" +
+            "    try { window.__VLM_TOWER_DAILY_CAPPED__ = { count: outcome.towerDailyCapped, day: new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10), at: Date.now() }; } catch {}"
         if (patched.contains(towerCapAnchor)) {
             patched = patched.replace(towerCapAnchor, towerCapRepl)
         }
@@ -3404,7 +3530,7 @@ var __vlmRestoreScrolls = function (saved) {
         var heal=(isWpn&&leechVal>0&&hitDmg>0)?(hitDmg*(leechVal/100)*(1+lifeRecPct/100)):0;
         var lr=heal/(maxHp*0.10);
         var cand={id:Number.isFinite(sid)?sid:sk.id,tier:is1x?"1x":(is3x?"3x":"other"),estTargets:(is1x&&!isSelf)?1:3,hasLeech:hasLeech,leechRatio:lr,spotRadius:spotR,dps:dps,isSafe1x:is1x&&!isSelf,isPoison:isPoison};
-        if(is1x&&!isSelf)c1x.push(cand);
+        if(is1x&&!isSelf&&!isPoison)c1x.push(cand);
         if(is3x&&!isSelf&&!isPoison)c3x.push(cand);
         if(is3x&&isWpn&&!sk.ev&&!isSelf&&!isPoison&&leechVal>=5&&lr>=0.70)cLeech.push(cand);
         if(is3x&&isSpot&&!isWpn&&!isSelf&&!sk.ev&&!isPoison&&spotR<=130)cSpot.push(cand);
@@ -3421,9 +3547,11 @@ var __vlmRestoreScrolls = function (saved) {
     try{
       var room=(typeof vuotAi!=="undefined"&&vuotAi&&typeof vuotAi.room==="function")?vuotAi.room():null;
       var b=(typeof worldBossNativeClient!=="undefined"&&worldBossNativeClient&&typeof worldBossNativeClient.battle==="function")?worldBossNativeClient.battle():null;
-      var inVa=Boolean((room&&(room.state==="active"||room.status==="active"||room.startedAt||room.inBattle))||(b&&(b.mode==="vuot-ai"||b.kind==="vuot-ai"||b.vuotAi)));
+      var hud=document.getElementById("vuotAiHud");
+      var hudOn=Boolean(hud&&!hud.hidden&&hud.offsetParent!==null);
+      var inVa=Boolean((room&&room.phase==="active")||(b&&String((b.worldBoss&&b.worldBoss.eventId)||"").startsWith("vuotai-"))||hudOn);
       var stage=Number((room&&(room.stage||room.wave))||(b&&(b.stage||b.wave))||0)||0;
-      var mode=String((room&&room.stageMode)||(b&&b.stageMode)||"");
+      var mode=String((room&&room.mode)||(room&&room.stageMode)||(b&&b.stageMode)||"");
       var hp=Number(room&&room.stageHp)||0;var maxHp=Number(room&&room.stageMaxHp)||0;
       return {inVa:inVa,stage:stage,mode:mode,hp:hp,maxHp:maxHp};
     }catch{return {inVa:false,stage:0,mode:"",hp:0,maxHp:0};}
@@ -3482,30 +3610,58 @@ var __vlmRestoreScrolls = function (saved) {
       return {wasInTown:inTown,prevMode:prevMode};
     },
     confirmReturn:async function(prevMode,maxAttempts){
-      var attempts=Math.max(1,Number(maxAttempts)||5);
+      var attempts=Math.max(6,Number(maxAttempts)||6);
       var targetMode=prevMode||"farm";
       var ga=window.__VLM_GAME_ACTIONS__;
-      var capped=Boolean(window.__VLM_TOWER_DAILY_CAPPED__);
+      var todayKey=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+      var capped=Boolean(window.__VLM_TOWER_DAILY_CAPPED__&&window.__VLM_TOWER_DAILY_CAPPED__.day===todayKey);
+      var restoreAfterLeave=function(){
+        if(window.__VLM_SAVED_AUTO_MAP__!==undefined&&typeof o!=="undefined"&&o){
+          o.autoMap=Boolean(window.__VLM_SAVED_AUTO_MAP__);
+          delete window.__VLM_SAVED_AUTO_MAP__;
+        }
+        if(targetMode==="tower"&&!capped&&typeof l!=="undefined"&&l&&!l.tower){
+          if(typeof o!=="undefined"&&o&&o.mode!=="tower"&&typeof rg==="function")try{rg("tower");}catch(e){}
+          else if(typeof A2==="function")try{A2();}catch(e){}
+        }else if(targetMode==="quest"&&typeof o!=="undefined"&&o&&o.mode!=="quest"&&typeof rg==="function"){
+          try{rg("quest");}catch(e){}
+        }
+      };
       for(var i=0;i<attempts;i++){
         var m=getVaMeta();
         if(m&&m.inVa)return {ok:true,returned:false,reason:"va_active",mode:targetMode};
         if(typeof l==="undefined"||!l)return {ok:false,returned:false,reason:"no_state",mode:targetMode};
         if(!l.town){
-          if(targetMode==="tower"&&!capped&&!l.tower&&typeof rg==="function")try{rg("tower");}catch(e){}
+          restoreAfterLeave();
           return {ok:true,returned:true,mode:l.tower?"tower":((typeof o!=="undefined"&&o&&o.mode)||targetMode)};
         }
-        var busy=Boolean((typeof localRewardBusy!=="undefined"&&localRewardBusy)||(typeof localRewardPending==="function"&&localRewardPending())||(window.localGameStorage&&window.localGameStorage.frozen));
-        if(!busy&&(l.tpCd||0)<=0){
-          if(targetMode==="tower"&&!capped&&typeof rg==="function")try{rg("tower");}catch(e){}
-          else{
-            if(targetMode==="quest"&&typeof o!=="undefined"&&o)o.mode="quest";
-            if(ga&&typeof ga.leaveTown==="function")try{ga.leaveTown();}catch(e){}
-            else if(typeof en==="function")try{en();}catch(e){}
-          }
+        var waitEnd=Date.now()+4000;
+        while(Date.now()<waitEnd&&l.town){
+          var bWait=Boolean((typeof localRewardBusy!=="undefined"&&localRewardBusy)||(typeof localRewardPending==="function"&&localRewardPending())||(window.localGameStorage&&window.localGameStorage.frozen));
+          if(!bWait&&(l.tpCd||0)<=0)break;
+          await new Promise(function(r){setTimeout(r,250);});
         }
-        await new Promise(function(r){setTimeout(r,450);});
+        if(!l.town){
+          restoreAfterLeave();
+          return {ok:true,returned:true,mode:l.tower?"tower":((typeof o!=="undefined"&&o&&o.mode)||targetMode)};
+        }
+        var pr=null;
+        if(ga&&typeof ga.leaveTown==="function"){
+          try{var lr=ga.leaveTown();if(lr&&lr.promise)pr=lr.promise;}catch(e){}
+        }else if(typeof en==="function"){
+          try{pr=en();}catch(e){}
+        }
+        if(pr&&typeof pr.then==="function"){
+          try{await Promise.race([pr,new Promise(function(r){setTimeout(r,8000);})]);}catch(e){}
+        }
+        if(!l.town){
+          restoreAfterLeave();
+          return {ok:true,returned:true,mode:l.tower?"tower":((typeof o!=="undefined"&&o&&o.mode)||targetMode)};
+        }
+        await new Promise(function(r){setTimeout(r,600);});
       }
       var leftNow=Boolean(typeof l!=="undefined"&&l&&!l.town);
+      if(leftNow)restoreAfterLeave();
       return {ok:leftNow,returned:leftNow,reason:leftNow?"":"still_in_town",mode:targetMode};
     },
     run:async function(fn,opts){
@@ -3567,7 +3723,8 @@ var __vlmRestoreScrolls = function (saved) {
       if(antiReflect){
         window.__VLM_VA_BLOCK_COMPANION__=true;
         if(l.petPos&&(Number(l.petPos.t)||0)<0.8)l.petPos.t=0.8;
-        if((o.fac==="wudu"||o.fac===3)&&o.auraOff&&o.auraOff[69]!==true){
+        if((o.fac==="wudu"||o.fac===3)&&(!o.auraOff||o.auraOff[69]!==true)){
+          if(!o.auraOff)o.auraOff={};
           if(!st.savedAuraOff)st.savedAuraOff={};
           if(st.savedAuraOff[69]===undefined)st.savedAuraOff[69]=Boolean(o.auraOff[69]);
           o.auraOff[69]=true;
@@ -3944,7 +4101,7 @@ var __vlmRestoreScrolls = function (saved) {
                     window.__vlmEmptyMapSince = 0;
                     return 'TOWN_OR_DEAD';
                 }
-                if (live && (live.inTransition || live.inWorldBossArena || live.rewardBusy || live.pendingTx || live.storageFrozen)) {
+                if (live && (live.inTransition || live.inWorldBossArena || live.inVa || live.rewardBusy || live.pendingTx || live.storageFrozen || live.jobsBusy || live.mapAvailable === false)) {
                     window.__vlmEmptyMapSince = 0;
                 } else if (live && live.enemyCount === 0 && live.rawEnemyCount === 0 &&
                            !(document.body && document.body.classList && document.body.classList.contains('u20win'))) {
