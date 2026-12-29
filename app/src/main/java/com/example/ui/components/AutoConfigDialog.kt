@@ -463,7 +463,7 @@ fun AutoConfigDialog(
                     AutoNumberRow(
                         label = "Giới hạn tầng Leo Tháp / ngày",
                         value = towerDailyLimitText,
-                        suffix = "tầng (0 = không giới hạn · mặc định 2000)",
+                        suffix = "tầng (0 = không giới hạn · mặc định 500)",
                         max = AutoConfig.TOWER_DAILY_LIMIT_MAX,
                         testTag = "auto_num_towerDailyLimit"
                     ) { towerDailyLimitText = it }
@@ -495,6 +495,11 @@ fun AutoConfigDialog(
                             }
                         }
                     }
+                    AutoCheckRow(
+                        label = "🎫 Tự mua & dùng Lệnh Bài Hồi Tháp (50 KNB · 500 tầng dễ/ngày)",
+                        checked = draft.autoTowerEase,
+                        testTag = "auto_check_autoTowerEase"
+                    ) { draft = draft.copy(autoTowerEase = it) }
                     AutoCheckRow(
                         label = "Chống kẹt Tháp (rút ra nghỉ khi chết 3 lần / 3p không giảm HP)",
                         checked = draft.towerAntiStuck,
@@ -1638,7 +1643,7 @@ private fun VuotAiAssistSection(
                     colors = CheckboxDefaults.colors(checkedColor = Color(0xFFF59E0B), uncheckedColor = Color(0xFF64748B))
                 )
                 Text(
-                    text = "Tự đổi chiêu về 1x / 3x khi vào Ải 27",
+                    text = "Tự đổi chiêu về 1x / 3x / 150x khi vào Ải 27",
                     color = Color(0xFFE2E8F0),
                     fontSize = 9.5.sp
                 )
@@ -1648,7 +1653,7 @@ private fun VuotAiAssistSection(
                     modifier = Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("auto" to "Tự động", "1x" to "Chiêu 1x", "3x" to "Chiêu 3x").forEach { (k, label) ->
+                    listOf("auto" to "Tự động", "1x" to "Chiêu 1x", "3x" to "Chiêu 3x", "150x" to "150x").forEach { (k, label) ->
                         val active = skillMode == k
                         Surface(
                             modifier = Modifier.weight(1f).clickable { onSelectSkillMode(k) },

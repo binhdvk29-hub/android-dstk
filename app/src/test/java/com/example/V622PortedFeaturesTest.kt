@@ -332,29 +332,42 @@ class V622PortedFeaturesTest {
     }
 
     @Test
-    fun v1050_towerDailyLimit2000_migration_andLatentBugFixes() {
-        assertEquals(2000, com.example.webview.AutoConfig().towerDailyLimit)
-        val migrated = com.example.webview.AutoConfig.fromJson(org.json.JSONObject().put("towerDailyLimit", 500).toString())
-        assertEquals(2000, migrated.towerDailyLimit)
-        assertTrue(migrated.towerDailyLimit2000Migrated)
-        val zeroKept = com.example.webview.AutoConfig.fromJson(org.json.JSONObject().put("towerDailyLimit", 0).toString())
-        assertEquals(0, zeroKept.towerDailyLimit)
-        val customKept = com.example.webview.AutoConfig.fromJson(org.json.JSONObject().put("towerDailyLimit", 1234).toString())
-        assertEquals(1234, customKept.towerDailyLimit)
-        val postMigrateManual500 = com.example.webview.AutoConfig.fromJson(
-            org.json.JSONObject().put("towerDailyLimit", 500).put("towerDailyLimit2000Migrated", true).toString()
+    fun v1051_towerDailyLimit500Rev2_hookB_towerEase_andVa150x() {
+        assertEquals(500, com.example.webview.AutoConfig().towerDailyLimit)
+        assertEquals(false, com.example.webview.AutoConfig().autoTowerEase)
+        val migrated = com.example.webview.AutoConfig.fromJson(
+            org.json.JSONObject().put("towerDailyLimit", 2000).put("towerDailyLimit2000Migrated", true).toString()
         )
-        assertEquals(500, postMigrateManual500.towerDailyLimit)
+        assertEquals(500, migrated.towerDailyLimit)
+        assertTrue(migrated.towerDailyLimit500Rev2Migrated)
+        val zeroKept = com.example.webview.AutoConfig.fromJson(
+            org.json.JSONObject().put("towerDailyLimit", 0).put("towerDailyLimit2000Migrated", true).toString()
+        )
+        assertEquals(0, zeroKept.towerDailyLimit)
+        val customKept = com.example.webview.AutoConfig.fromJson(
+            org.json.JSONObject().put("towerDailyLimit", 1234).put("towerDailyLimit2000Migrated", true).toString()
+        )
+        assertEquals(1234, customKept.towerDailyLimit)
+        val postMigrateManual2000 = com.example.webview.AutoConfig.fromJson(
+            org.json.JSONObject().put("towerDailyLimit", 2000).put("towerDailyLimit2000Migrated", true).put("towerDailyLimit500Rev2Migrated", true).toString()
+        )
+        assertEquals(2000, postMigrateManual2000.towerDailyLimit)
+        assertEquals("150x", com.example.webview.AutoConfig.normalizeVaSkillMode("150x"))
+        assertEquals("auto", com.example.webview.AutoConfig.normalizeVaSkillMode("999x"))
 
         val inj = java.io.File("src/main/java/com/example/webview/GameScriptInjector.kt").readText(Charsets.UTF_8)
-        assertTrue(inj.contains("if (__cap > 0)"))
+        assertTrue(inj.contains("var towerDailyCapNotice = function (outcome) {"))
+        assertTrue(inj.contains("🎫 Đã leo hết"))
         assertTrue(inj.contains("match(/đã nhận thưởng lần đầu đủ"))
         assertTrue(inj.contains("window.__VLM_TOWER_KEEP_AFTER_LIMIT__"))
+        assertTrue(inj.contains("window.__VLM_TOWER_EASE__"))
+        assertTrue(inj.contains("SK_150") && inj.contains("best150"))
         assertTrue(inj.contains("vlm_tower_srv_cap_v1_"))
 
         val ap = java.io.File("src/main/java/com/example/webview/GameAutoPilot.kt").readText(Charsets.UTF_8)
         assertTrue(ap.contains("window.__VLM_TOWER_KEEP_AFTER_LIMIT__ = (A.cfg.towerAfterLimitMode === 'keep');"))
         assertTrue(ap.contains("wbTowerOn") || ap.contains("wdTowerOn"))
         assertTrue(ap.contains("Đạt giới hạn Tháp → chuyển Luyện Công"))
+        assertTrue(ap.contains("A.cfg.autoTowerEase"))
     }
 }

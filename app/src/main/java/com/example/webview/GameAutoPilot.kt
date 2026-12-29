@@ -126,9 +126,11 @@ data class AutoConfig(
     val doAssassinBoat: Boolean = true,
     val worldBossHk: Boolean = true,
     val autoCloseIdleSec: Int = 0,
-    val towerDailyLimit: Int = 2000,
+    val towerDailyLimit: Int = 500,
     val towerDailyLimit2000Migrated: Boolean = true,
+    val towerDailyLimit500Rev2Migrated: Boolean = true,
     val towerAfterLimitMode: String = "farm",
+    val autoTowerEase: Boolean = false,
     val towerAntiStuck: Boolean = false,
     val towerStuckCooldownMin: Int = 10,
     val sellSharedGoldSets: List<String> = emptyList(),
@@ -192,7 +194,9 @@ data class AutoConfig(
         o.put("autoCloseIdleSec", clampAutoCloseIdleSec(autoCloseIdleSec))
         o.put("towerDailyLimit", clampTowerDailyLimit(towerDailyLimit))
         o.put("towerDailyLimit2000Migrated", towerDailyLimit2000Migrated)
+        o.put("towerDailyLimit500Rev2Migrated", towerDailyLimit500Rev2Migrated)
         o.put("towerAfterLimitMode", normalizeTowerAfterLimitMode(towerAfterLimitMode))
+        o.put("autoTowerEase", autoTowerEase)
         o.put("towerAntiStuck", towerAntiStuck)
         o.put("towerStuckCooldownMin", clampTowerStuckCooldownMin(towerStuckCooldownMin))
         o.put("sellSharedGoldSets", JSONArray(normalizeSellSharedGoldSets(sellSharedGoldSets)))
@@ -327,6 +331,7 @@ data class AutoConfig(
         fun normalizeVaSkillMode(raw: String?): String = when (raw?.trim()?.lowercase()) {
             "1x" -> "1x"
             "3x" -> "3x"
+            "150x" -> "150x"
             else -> "auto"
         }
 
@@ -707,11 +712,16 @@ data class AutoConfig(
                 autoCloseIdleSec = clampAutoCloseIdleSec(o.optInt("autoCloseIdleSec", DEF.autoCloseIdleSec)),
                 towerDailyLimit = run {
                     val migrated2000 = o.optBoolean("towerDailyLimit2000Migrated", false)
-                    val raw = clampTowerDailyLimit(o.optInt("towerDailyLimit", DEF.towerDailyLimit))
-                    if (!migrated2000 && raw == 500) 2000 else raw
+                    val migrated500Rev2 = o.optBoolean("towerDailyLimit500Rev2Migrated", false)
+                    var raw = clampTowerDailyLimit(o.optInt("towerDailyLimit", DEF.towerDailyLimit))
+                    if (!migrated2000 && raw == 500) raw = 2000
+                    if (!migrated500Rev2 && raw == 2000) raw = 500
+                    raw
                 },
                 towerDailyLimit2000Migrated = true,
+                towerDailyLimit500Rev2Migrated = true,
                 towerAfterLimitMode = normalizeTowerAfterLimitMode(o.optString("towerAfterLimitMode", DEF.towerAfterLimitMode)),
+                autoTowerEase = o.optBoolean("autoTowerEase", DEF.autoTowerEase),
                 towerAntiStuck = o.optBoolean("towerAntiStuck", DEF.towerAntiStuck),
                 towerStuckCooldownMin = clampTowerStuckCooldownMin(o.optInt("towerStuckCooldownMin", DEF.towerStuckCooldownMin)),
                 sellSharedGoldSets = run {
@@ -757,7 +767,7 @@ class GameAutoPilot(
         private const val TICK_MS = 25_000L
         private const val FULL_EVERY = 5L
         private const val SWEEP_7M_MS = 7L * 60L * 1000L
-        const val SCRIPT_VER = "vlmauto-124"
+        const val SCRIPT_VER = "vlmauto-125"
         const val KNB_NGAY_MAX = 1000
     }
 
@@ -1295,7 +1305,7 @@ class GameAutoPilot(
     targetPriority: 'near', antiLagCorner: true, antiLagDelaySec: 12, ttlBuyQty: 1, tt2BuyQty: 1, qhtBuyQty: 1,
     evChristmasCheckIn: false, evChristmasEscort: false, evChristmasBoss: false, evChristmasTree: false,
     autoRewards: false, doAssassinBoat: true,
-    autoCloseIdleSec: 0, towerDailyLimit: 2000, towerAfterLimitMode: 'farm', towerAntiStuck: false, towerStuckCooldownMin: 10,
+    autoCloseIdleSec: 0, towerDailyLimit: 500, towerAfterLimitMode: 'farm', autoTowerEase: false, towerAntiStuck: false, towerStuckCooldownMin: 10,
     sellSharedGoldSets: [],
     autoExchangeGoldSets: false,
     exchangeGoldSets: ['kim_phong', 'thien_hoang', 'dinh_quoc'],
@@ -1758,8 +1768,9 @@ class GameAutoPilot(
       var rawIdleClose = parseInt(A.cfg.autoCloseIdleSec, 10);
       A.cfg.autoCloseIdleSec = isNaN(rawIdleClose) ? 0 : Math.min(300, Math.max(0, rawIdleClose));
       var rawTdl = parseInt(A.cfg.towerDailyLimit, 10);
-      A.cfg.towerDailyLimit = isNaN(rawTdl) ? 2000 : Math.min(50000, Math.max(0, rawTdl));
+      A.cfg.towerDailyLimit = isNaN(rawTdl) ? 500 : Math.min(50000, Math.max(0, rawTdl));
       A.cfg.towerAfterLimitMode = String(A.cfg.towerAfterLimitMode || '').toLowerCase().trim() === 'keep' ? 'keep' : 'farm';
+      A.cfg.autoTowerEase = !!(c && c.autoTowerEase);
       window.__VLM_TOWER_KEEP_AFTER_LIMIT__ = (A.cfg.towerAfterLimitMode === 'keep');
       A.cfg.towerAntiStuck = !!A.cfg.towerAntiStuck;
       var rawTsc = parseInt(A.cfg.towerStuckCooldownMin, 10);
@@ -1777,7 +1788,7 @@ class GameAutoPilot(
       if (A.cfg.exchangeGoldSets.join(',') !== prevExGoldSig) A.lastGoldSetAt = 0;
       A.cfg.vaAntiReflect = (c && c.vaAntiReflect !== undefined) ? !!c.vaAntiReflect : true;
       A.cfg.vaSwitchSkill = (c && c.vaSwitchSkill !== undefined) ? !!c.vaSwitchSkill : true;
-      A.cfg.vaReflectSkillMode = (c && (c.vaReflectSkillMode === '1x' || c.vaReflectSkillMode === '3x')) ? c.vaReflectSkillMode : 'auto';
+      A.cfg.vaReflectSkillMode = (c && (c.vaReflectSkillMode === '1x' || c.vaReflectSkillMode === '3x' || c.vaReflectSkillMode === '150x')) ? c.vaReflectSkillMode : 'auto';
       A.cfg.vaAutoRestore = (c && c.vaAutoRestore !== undefined) ? !!c.vaAutoRestore : true;
       window.__VLM_VA_CFG__ = {
         antiReflect: A.cfg.vaAntiReflect,
@@ -8706,6 +8717,58 @@ class GameAutoPilot(
       towerLockSet(true);
     } else {
       towerLockSet(false);
+    }
+
+    if (want === 'tower' && A.cfg.autoTowerEase && !A.towerEaseBusy && !I.dead && !I.sat && !I.dg && !isInVaNow() && !inWorldBossNow()) {
+      var teNow = Date.now();
+      var teBridge = window.__VLM_TOWER_EASE__;
+      if (teNow >= (A.towerEaseNextAt || 0) && teBridge && typeof teBridge.ready === 'function' && teBridge.ready()) {
+        A.towerEaseBusy = true;
+        try {
+          var teSt = await teBridge.getStatus(false);
+          if (!teSt || !teSt.ok) {
+            A.towerEaseNextAt = teNow + 60000;
+          } else if (teSt.usedToday || teSt.paidSpent) {
+            A.towerEaseNextAt = teNow + 10 * 60000;
+          } else if (teSt.ease && Number(teSt.ease.to) > 0 && (Number(teSt.towerBest) || 0) < Number(teSt.ease.to)) {
+            A.towerEaseNextAt = teNow + 10 * 60000;
+          } else {
+            if (teSt.tokens <= 0) {
+              if (teSt.boughtToday || teSt.knb < teSt.kim) {
+                A.towerEaseNextAt = teNow + 10 * 60000;
+              } else {
+                var teBr = await teBridge.buy();
+                if (teBr && teBr.ok) {
+                  note('Da mua 1 Lenh Bai Hoi Thap (-' + teSt.kim + ' KNB)');
+                  await sleep(350);
+                  teSt = await teBridge.getStatus(true);
+                } else {
+                  A.towerEaseNextAt = teNow + (teBr && teBr.reason === 'busy' ? 10000 : 10 * 60000);
+                  teSt = null;
+                }
+              }
+            }
+            if (teSt && teSt.ok && teSt.tokens > 0 && !teSt.usedToday && !teSt.paidSpent) {
+              if (teSt.inTower || inTowerRightNow) {
+                var teGa = window.__VLM_GAME_ACTIONS__;
+                if (teGa && typeof teGa.switchMode === 'function') teGa.switchMode('farm');
+                await sleep(1200);
+              }
+              var teUr = await teBridge.use();
+              if (teUr && teUr.ok) {
+                A.towerEaseNextAt = teNow + 10 * 60000;
+                note('Da dung Lenh Bai Hoi Thap (' + teUr.from + '-' + teUr.to + ' de nhu 1-' + (teUr.floors || 500) + ')');
+              } else {
+                A.towerEaseNextAt = teNow + (teUr && teUr.reason === 'busy' ? 10000 : 60000);
+              }
+            }
+          }
+        } catch (teErr) {
+          A.towerEaseNextAt = teNow + 60000;
+        } finally {
+          A.towerEaseBusy = false;
+        }
+      }
     }
 
     // Neu dang trong Thien Bao Kho nhung can roi som -> bam Roi -> Bam lai de roi

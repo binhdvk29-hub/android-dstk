@@ -188,7 +188,7 @@ class AutoPilotAndOptTest {
         assertTrue(script.contains("switchMode"))
         assertTrue(script.contains("prevKey"))
         assertTrue(script.contains("var VER = '${GameAutoPilot.SCRIPT_VER}';"))
-        assertEquals("vlmauto-121", GameAutoPilot.SCRIPT_VER)
+        assertEquals("vlmauto-125", GameAutoPilot.SCRIPT_VER)
         assertTrue(script.contains("orbitTick"))
         assertTrue(script.contains("isInTowerNow"))
         assertTrue(script.contains("isOrbitEligible"))
