@@ -131,6 +131,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isMasterAutoRunning: StateFlow<Boolean> = tabManager.isSystemRunning
     val characterStatsList: StateFlow<List<CharacterStats>> = tabManager.characterStatsList
     val gameLogs: StateFlow<List<String>> = tabManager.gameLogs
+    val dailyReports: StateFlow<Map<Int, org.json.JSONObject>> = tabManager.dailyReports
+    val dailyReportLoading: StateFlow<Boolean> = tabManager.dailyReportLoading
+
+    fun refreshDailyReport(tabIndex: Int?, force: Boolean = false) {
+        tabManager.fetchDailyReport(tabIndex, force)
+    }
 
     init {
         tabManager.onFpsChanged = { newFps -> _fps.value = newFps }

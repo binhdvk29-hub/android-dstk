@@ -122,6 +122,25 @@ class GameTabManager(
     private val _gameLogs = MutableStateFlow<List<String>>(emptyList())
     val gameLogs: StateFlow<List<String>> = _gameLogs.asStateFlow()
 
+    private val _dailyReports = MutableStateFlow<Map<Int, org.json.JSONObject>>(emptyMap())
+    val dailyReports: StateFlow<Map<Int, org.json.JSONObject>> = _dailyReports.asStateFlow()
+
+    private val _dailyReportLoading = MutableStateFlow(false)
+    val dailyReportLoading: StateFlow<Boolean> = _dailyReportLoading.asStateFlow()
+
+    fun fetchDailyReport(tabIndex: Int?, force: Boolean = false) {
+        val targets = if (tabIndex == null) (0 until tabCount).toList() else listOf(tabIndex.coerceIn(0, (tabCount - 1).coerceAtLeast(0)))
+        val activeTargets = targets.filter { isTabActive[it] && webViews[it] != null }
+        if (activeTargets.isEmpty()) return
+        _dailyReportLoading.value = true
+        mainHandler.postDelayed({ _dailyReportLoading.value = false }, 12_000L)
+        for (idx in activeTargets) {
+            val wv = webViews[idx] ?: continue
+            val js = "(function(){try{if(!window.__VLM_DAILY_REPORT__||typeof window.__VLM_DAILY_REPORT__.fetch!=='function'){window.AndroidBridge&&window.AndroidBridge.onDailyReport($idx,'{\"ok\":false,\"error\":\"no_bridge\"}');return;}window.__VLM_DAILY_REPORT__.fetch(${if (force) "true" else "false"}).then(function(r){window.AndroidBridge&&window.AndroidBridge.onDailyReport($idx,JSON.stringify(r||{ok:false}));}).catch(function(e){window.AndroidBridge&&window.AndroidBridge.onDailyReport($idx,JSON.stringify({ok:false,error:String(e)}));});}catch(e){window.AndroidBridge&&window.AndroidBridge.onDailyReport($idx,JSON.stringify({ok:false,error:String(e)}));}})();"
+            mainHandler.post { try { wv.evaluateJavascript(js, null) } catch (_: Throwable) {} }
+        }
+    }
+
     fun appendGameLog(tabIndex: Int, message: String) {
         val clean = message.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
         if (clean.isEmpty()) return
@@ -2557,6 +2576,20 @@ class GameTabManager(
                         _characterStatsList.value = currentList
                     }
                 } catch (_: Exception) {}
+            }
+        }
+
+        @JavascriptInterface
+        fun onDailyReport(idx: Int, jsonStr: String) {
+            mainHandler.post {
+                try {
+                    val obj = org.json.JSONObject(jsonStr)
+                    val next = _dailyReports.value.toMutableMap()
+                    next[tabIndex] = obj
+                    _dailyReports.value = next
+                } catch (_: Throwable) {} finally {
+                    _dailyReportLoading.value = false
+                }
             }
         }
 

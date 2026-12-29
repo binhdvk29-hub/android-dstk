@@ -181,6 +181,8 @@ fun MainScreen(
     val isMasterAutoRunning by viewModel.isMasterAutoRunning.collectAsState()
     val characterStatsList by viewModel.characterStatsList.collectAsState()
     val gameLogs by viewModel.gameLogs.collectAsState()
+    val dailyReports by viewModel.dailyReports.collectAsState()
+    val dailyReportLoading by viewModel.dailyReportLoading.collectAsState()
     val selectedTabIndex by viewModel.selectedTabIndex.collectAsState()
     val networkData by viewModel.networkData.collectAsState()
     val isDownloading = hasDownloadTraffic(networkData.downloadSpeedFormatted)
@@ -450,6 +452,9 @@ fun MainScreen(
                 onToggleManualPauseTab = { viewModel.toggleManualPause(controlSheetTabIndex, 120) },
                 gameLogs = gameLogs,
                 onClearGameLogs = { viewModel.clearGameLogs() },
+                dailyReports = dailyReports,
+                dailyReportLoading = dailyReportLoading,
+                onRefreshDailyReport = { idx, force -> viewModel.refreshDailyReport(idx, force) },
                 updateStatusLabel = when (val u = updateState) {
                     is UpdateCheckState.Checking -> "⏳ Đang kiểm..."
                     is UpdateCheckState.Downloading -> "⬇️ ${u.progressPercent}%"

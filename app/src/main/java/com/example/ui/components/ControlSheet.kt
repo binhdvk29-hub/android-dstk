@@ -134,6 +134,9 @@ fun ControlSheet(
     onToggleManualPauseTab: () -> Unit = {},
     gameLogs: List<String> = emptyList(),
     onClearGameLogs: () -> Unit = {},
+    dailyReports: Map<Int, org.json.JSONObject> = emptyMap(),
+    dailyReportLoading: Boolean = false,
+    onRefreshDailyReport: (Int?, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val configuration = LocalConfiguration.current
@@ -168,6 +171,67 @@ fun ControlSheet(
         val visibleLogs: List<String> = remember(gameLogs, filterCurrentTabOnly, tabPrefix) {
             if (filterCurrentTabOnly) gameLogs.filter { it.contains(tabPrefix) } else gameLogs
         }
+        LaunchedEffect(showLogDialog, filterCurrentTabOnly, tabIndex) {
+            onRefreshDailyReport(if (filterCurrentTabOnly) tabIndex else null, false)
+        }
+        val reportSummaryText = remember(dailyReports, filterCurrentTabOnly, tabIndex, tabCount) {
+            val picked = if (filterCurrentTabOnly) {
+                listOfNotNull(dailyReports[tabIndex]?.takeIf { it.optBoolean("ok", false) })
+            } else {
+                (0 until tabCount).mapNotNull { dailyReports[it]?.takeIf { r -> r.optBoolean("ok", false) } }
+            }
+            if (picked.isEmpty()) null else {
+                val spentMap = linkedMapOf<String, Long>()
+                val earnedMap = linkedMapOf<String, Long>()
+                val shardMap = linkedMapOf<String, Pair<String, Long>>()
+                var spentTotal = 0L; var earnedTotal = 0L; var shardTotal = 0L
+                var towerToday = 0L; var towerLimit = 500L; var towerBest = 0L
+                val bossRows = mutableListOf<String>()
+                for (r in picked) {
+                    r.optJSONObject("knbSpent")?.let { sp ->
+                        spentTotal += sp.optLong("total", 0L)
+                        sp.optJSONArray("items")?.let { arr -> for (i in 0 until arr.length()) { val it = arr.optJSONObject(i) ?: continue; val k = it.optString("source", "Khác"); spentMap[k] = (spentMap[k] ?: 0L) + it.optLong("amount", 0L) } }
+                    }
+                    r.optJSONObject("knbEarned")?.let { ea ->
+                        earnedTotal += ea.optLong("total", 0L)
+                        ea.optJSONArray("items")?.let { arr -> for (i in 0 until arr.length()) { val it = arr.optJSONObject(i) ?: continue; val k = it.optString("source", "Khác"); earnedMap[k] = (earnedMap[k] ?: 0L) + it.optLong("amount", 0L) } }
+                    }
+                    r.optJSONObject("shards")?.optJSONArray("items")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            val it = arr.optJSONObject(i) ?: continue
+                            val nm = it.optString("name"); val nt = it.optString("note", "Khác"); val c = it.optLong("count", 0L)
+                            val key = "$nm||$nt"
+                            shardMap[key] = (nm + " (" + nt + ")") to ((shardMap[key]?.second ?: 0L) + c)
+                            shardTotal += c
+                        }
+                    }
+                    r.optJSONObject("tower")?.let { tw ->
+                        towerToday += tw.optLong("today", 0L)
+                        towerLimit = maxOf(towerLimit, tw.optLong("limit", 500L))
+                        towerBest = maxOf(towerBest, tw.optLong("best", 0L))
+                    }
+                    r.optJSONObject("worldBoss")?.let { wb ->
+                        if (wb.length() > 0) {
+                            val keys = listOf("12h", "20h", "22h").filter { wb.has(it) } + buildList { val ki = wb.keys(); while (ki.hasNext()) { val k = ki.next(); if (k !in listOf("12h", "20h", "22h")) add(k) } }
+                            val txt = keys.joinToString("; ") { k -> val rk = wb.optJSONObject(k)?.optInt("rank", 0) ?: 0; "$k: ${if (rk > 0) "Top $rk" else "đã tham gia"}" }
+                            bossRows.add(if (filterCurrentTabOnly) txt else "${r.optString("charName").ifBlank { "Tab" }} ($txt)")
+                        }
+                    }
+                }
+                val spentBd = if (spentMap.isEmpty()) "không có" else spentMap.entries.sortedByDescending { it.value }.take(5).joinToString(" · ") { "${it.key}: ${it.value}" }
+                val earnedBd = if (earnedMap.isEmpty()) "không có" else earnedMap.entries.sortedByDescending { it.value }.take(5).joinToString(" · ") { "${it.key}: ${it.value}" }
+                val shardTxt = if (shardMap.isEmpty()) "chưa có" else shardMap.values.sortedByDescending { it.second }.joinToString(", ") { (lbl, c) -> if (c > 1L) "${lbl} ×$c" else lbl }
+                val towerTxt = if (filterCurrentTabOnly) "$towerToday/$towerLimit (Kỷ lục: $towerBest)" else "+$towerToday tầng (${picked.size} tab) · Kỷ lục: $towerBest"
+                val bossTxt = if (bossRows.isEmpty()) "12h: -; 22h: -" else bossRows.joinToString(" | ")
+                listOf(
+                    "💸 KNB sử dụng: $spentTotal ($spentBd)",
+                    "💰 KNB kiếm được: $earnedTotal ($earnedBd)",
+                    "🗼 Leo Tháp / kỷ lục: $towerTxt",
+                    "🧩 Mảnh HKMP: $shardTotal mảnh — $shardTxt",
+                    "🐉 Boss HK: $bossTxt"
+                )
+            }
+        }
         AlertDialog(
             onDismissRequest = { showLogDialog = false },
             containerColor = Color(0xCC101815),
@@ -175,11 +239,23 @@ fun ControlSheet(
             textContentColor = TextStrong,
             title = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "📜 Nhật ký Auto (${visibleLogs.size} dòng)",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "📜 Nhật ký Auto (${visibleLogs.size} dòng)",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        TextButton(
+                            onClick = { onRefreshDailyReport(if (filterCurrentTabOnly) tabIndex else null, true) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text(if (dailyReportLoading) "⏳..." else "🔄 Làm mới", color = Color(0xFF7DD3FC), fontSize = 10.sp)
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         SegmentButton(
                             label = "Tab ${tabIndex + 1}",
@@ -197,17 +273,40 @@ fun ControlSheet(
                 }
             },
             text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = 340.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF020617))
-                        .border(1.dp, Color(0xB818231E), RoundedCornerShape(6.dp))
-                        .verticalScroll(rememberScrollState())
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF0B1612))
+                            .border(1.dp, Color(0xFF7D6335), RoundedCornerShape(6.dp))
+                            .padding(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text("📊 Thống kê ngày (Chuẩn server)", color = Color(0xFFFCD34D), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        if (reportSummaryText == null) {
+                            Text(
+                                text = if (dailyReportLoading) "⏳ Đang tải thống kê từ server..." else "Chưa có dữ liệu (bấm 🔄 Làm mới khi tab đang online).",
+                                color = TextMuted,
+                                fontSize = 9.5.sp
+                            )
+                        } else {
+                            reportSummaryText.forEach { rowTxt ->
+                                Text(text = rowTxt, color = TextStrong, fontSize = 9.5.sp, lineHeight = 12.5.sp)
+                            }
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 100.dp, max = 260.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF020617))
+                            .border(1.dp, Color(0xB818231E), RoundedCornerShape(6.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                     if (visibleLogs.isEmpty()) {
                         Text(
                             text = "Chưa có nhật ký hoạt động nào.",
@@ -229,6 +328,7 @@ fun ControlSheet(
                                 lineHeight = 13.sp
                             )
                         }
+                    }
                     }
                 }
             },
