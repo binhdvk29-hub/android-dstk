@@ -767,7 +767,7 @@ class GameAutoPilot(
         private const val TICK_MS = 25_000L
         private const val FULL_EVERY = 5L
         private const val SWEEP_7M_MS = 7L * 60L * 1000L
-        const val SCRIPT_VER = "vlmauto-125"
+        const val SCRIPT_VER = "vlmauto-126"
         const val KNB_NGAY_MAX = 1000
     }
 
@@ -8646,13 +8646,23 @@ class GameAutoPilot(
       try { localStorage.setItem(tdKeyAndroid, JSON.stringify(tdObj)); } catch (eTdW) {}
     }
     var effectiveBestA = tdObj ? Math.max(liveTowerBest, tdObj.maxBest) : liveTowerBest;
-    var towerTodayCnt = (tdObj && effectiveBestA >= tdObj.startFloor) ? (effectiveBestA - tdObj.startFloor) : 0;
+    var localTodayCntA = (tdObj && effectiveBestA >= tdObj.startFloor) ? (effectiveBestA - tdObj.startFloor) : 0;
+    var srvPaidTodayA = (liveTop && typeof liveTop.towerPaidToday === 'number' && isFinite(liveTop.towerPaidToday) && liveTop.towerPaidToday >= 0) ? Math.floor(liveTop.towerPaidToday) : -1;
+    var srvPaidLimitA = (liveTop && typeof liveTop.towerPaidLimit === 'number' && isFinite(liveTop.towerPaidLimit) && liveTop.towerPaidLimit > 0) ? Math.floor(liveTop.towerPaidLimit) : 0;
+    var srvPaidBaseBestA = Math.max(0, Math.floor(Number(liveTop && liveTop.towerPaidBaseBest) || 0));
+    var srvPaidCapBestA = Math.max(0, Math.floor(Number(liveTop && liveTop.towerPaidCapBest) || 0));
+    var srvPaidCappedA = Boolean(srvPaidTodayA >= 0 && srvPaidLimitA > 0 && srvPaidTodayA >= srvPaidLimitA);
+    var towerTodayCnt = localTodayCntA;
+    if (srvPaidTodayA >= 0) {
+      var anchorA = srvPaidCappedA ? (srvPaidCapBestA > 0 ? srvPaidCapBestA : (srvPaidBaseBestA > 0 ? srvPaidBaseBestA : effectiveBestA)) : (srvPaidBaseBestA > 0 ? srvPaidBaseBestA : effectiveBestA);
+      towerTodayCnt = srvPaidTodayA + Math.max(0, effectiveBestA - anchorA);
+    }
     A.towerTodayCnt = towerTodayCnt;
     window.__VLM_TOWER_KEEP_AFTER_LIMIT__ = (A.cfg.towerAfterLimitMode === 'keep');
     var reachedTowerLimit = Boolean(
       (afterTowerActive || forceOnlyTower) &&
       A.cfg.towerAfterLimitMode !== 'keep' &&
-      ((towerLimitVal > 0 && towerTodayCnt >= towerLimitVal) || Boolean(liveTop && liveTop.towerDailyCapped === true))
+      ((towerLimitVal > 0 && towerTodayCnt >= towerLimitVal) || Boolean(liveTop && liveTop.towerDailyCapped === true) || srvPaidCappedA)
     );
     if (A.towerStuckUntil > 0 && (lv > (A.towerStuckLvl | 0) || now >= A.towerStuckUntil)) {
       A.towerStuckUntil = 0;

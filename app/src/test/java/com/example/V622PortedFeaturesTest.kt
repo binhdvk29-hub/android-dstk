@@ -361,6 +361,7 @@ class V622PortedFeaturesTest {
         assertTrue(inj.contains("match(/đã nhận thưởng lần đầu đủ"))
         assertTrue(inj.contains("window.__VLM_TOWER_KEEP_AFTER_LIMIT__"))
         assertTrue(inj.contains("window.__VLM_TOWER_EASE__"))
+        assertTrue(inj.contains("window.__VLM_SYNC_TOWER_PAID__") && inj.contains("towerPaidToday"))
         assertTrue(inj.contains("SK_150") && inj.contains("best150"))
         assertTrue(inj.contains("vlm_tower_srv_cap_v1_"))
 
