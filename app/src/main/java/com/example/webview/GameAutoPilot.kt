@@ -149,7 +149,7 @@ data class AutoConfig(
         o.put("ldtUse", ldtUse)
         o.put("ldtUseQty", clampLdtQty(ldtUseQty))
         o.put("ldtMua", ldtMua)
-        o.put("ldtBuyQty", clampLdtQty(ldtBuyQty))
+        o.put("ldtBuyQty", normalizeLdtBuyQty(ldtBuyQty))
         o.put("k2k", k2k)
         o.put("pd", pd)
         o.put("st", st)
@@ -288,6 +288,8 @@ data class AutoConfig(
         fun clampBuyQty(v: Int): Int = v.coerceIn(BUY_QTY_MIN, BUY_QTY_MAX)
 
         fun clampLdtQty(v: Int): Int = v.coerceIn(0, LDT_QTY_MAX)
+
+        fun normalizeLdtBuyQty(v: Int): Int = if (v == 0 || v >= 10) 10 else 1
 
         fun clampAutoCloseIdleSec(v: Int): Int = v.coerceIn(0, AUTO_CLOSE_IDLE_MAX)
 
@@ -667,7 +669,7 @@ data class AutoConfig(
                 ldtUse = o.optBoolean("ldtUse", DEF.ldtUse),
                 ldtUseQty = clampLdtQty(o.optInt("ldtUseQty", DEF.ldtUseQty)),
                 ldtMua = o.optBoolean("ldtMua", DEF.ldtMua),
-                ldtBuyQty = clampLdtQty(o.optInt("ldtBuyQty", DEF.ldtBuyQty)),
+                ldtBuyQty = normalizeLdtBuyQty(o.optInt("ldtBuyQty", DEF.ldtBuyQty)),
                 k2k = 0,
                 pd = o.optBoolean("pd", DEF.pd),
                 st = o.optBoolean("st", DEF.st),
@@ -767,7 +769,7 @@ class GameAutoPilot(
         private const val TICK_MS = 25_000L
         private const val FULL_EVERY = 5L
         private const val SWEEP_7M_MS = 7L * 60L * 1000L
-        const val SCRIPT_VER = "vlmauto-127"
+        const val SCRIPT_VER = "vlmauto-128"
         const val KNB_NGAY_MAX = 1000
     }
 
@@ -1760,8 +1762,8 @@ class GameAutoPilot(
       var rawLdtUseQty = parseInt(A.cfg.ldtUseQty, 10);
       A.cfg.ldtUseQty = isNaN(rawLdtUseQty) ? 0 : Math.min(100, Math.max(0, rawLdtUseQty));
       var rawLdtBuyQty = parseInt(A.cfg.ldtBuyQty, 10);
-      A.cfg.ldtBuyQty = isNaN(rawLdtBuyQty) ? 1 : Math.min(100, Math.max(0, rawLdtBuyQty));
-      if ((A.cfg.ldtMua && !prevLdtMua) || (A.cfg.ldtBuyQty === 0 && prevLdtBuyQty !== 0) || (A.cfg.ldtBuyQty > prevLdtBuyQty)) {
+      A.cfg.ldtBuyQty = (!isNaN(rawLdtBuyQty) && (rawLdtBuyQty === 0 || rawLdtBuyQty >= 10)) ? 10 : 1;
+      if ((A.cfg.ldtMua && !prevLdtMua) || (A.cfg.ldtBuyQty > prevLdtBuyQty)) {
         dayClear('ldtMuaDone');
         delete A.cool.ldt;
       }
@@ -4711,8 +4713,8 @@ class GameAutoPilot(
     if (!A.cfg.ldtMua) return 0;
     var srvCap = (I && I.ldtMax > 0) ? (I.ldtMax | 0) : 100;
     var raw = parseInt(A.cfg.ldtBuyQty, 10);
-    var cfgCap = (!isNaN(raw) && raw > 0) ? raw : srvCap;
-    return Math.min(srvCap, cfgCap);
+    var norm = (!isNaN(raw) && (raw === 0 || raw >= 10)) ? 10 : 1;
+    return Math.min(srvCap, norm);
   }
 
   function need(I) {
@@ -8906,7 +8908,8 @@ class GameAutoPilot(
     if (!I) return;
     try {
       if (I.khan === true) dayAdd('khanDone', 1);
-      if ((I.ldtMax | 0) > 0 && (I.ldtMua | 0) >= (I.ldtMax | 0)) dayAdd('ldtMuaDone', 1);
+      var ldtDoneCapSync = getEffectiveLdtBuyCap(I);
+      if (ldtDoneCapSync > 0 && (I.ldtMua | 0) >= ldtDoneCapSync) dayAdd('ldtMuaDone', 1);
       var knbCap = A.cfg.knbMua | 0;
       if (knbCap > 0) {
         var knbDoneNow = demKnb() >= Math.min(knbCap, KNB_NGAY) || (typeof I.knbCon === 'number' && isFinite(I.knbCon) && I.knbCon <= 0);
@@ -8947,8 +8950,9 @@ class GameAutoPilot(
       else todo.push('Khan');
     }
     if (A.cfg.ldtMua && lv >= 20) {
-      var remLdt = Math.max(0, ((I && I.ldtMax) | 0) - ((I && I.ldtMua) | 0));
-      if (dayGet('ldtMuaDone') > 0 || ((I && (I.ldtMax | 0) > 0) && remLdt <= 0)) done.push('LBDT-KTC');
+      var ldtChkCap = getEffectiveLdtBuyCap(I);
+      var remLdt = Math.max(0, ldtChkCap - ((I && I.ldtMua) | 0));
+      if (dayGet('ldtMuaDone') > 0 || (ldtChkCap > 0 && remLdt <= 0)) done.push('LBDT-KTC');
       else if (!A.cfg.dt || need(I) > 0) todo.push('LBDT-KTC');
     }
     if (A.cfg.tbkTinVat || A.cfg.bangLbdt || A.cfg.bangPd) {

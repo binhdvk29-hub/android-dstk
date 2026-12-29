@@ -2658,7 +2658,8 @@ window.__VLM_GAME_ACTIONS__ = {
     }
     if (window.__vlmKtcBuyBusy) return { ok: false, reason: "busy" };
     if ((typeof localRewardBusy !== "undefined" && localRewardBusy) ||
-        (typeof localRewardPending === "function" && localRewardPending())) {
+        (typeof localRewardPending === "function" && localRewardPending()) ||
+        (window.localGameStorage && window.localGameStorage.frozen)) {
       return { ok: false, reason: "reward_busy" };
     }
     const key = String(itemKey || "");
@@ -2722,7 +2723,8 @@ window.__VLM_GAME_ACTIONS__ = {
     }
     if (window.__vlmKnbBuyBusy) return { ok: false, reason: "busy" };
     if ((typeof localRewardBusy !== "undefined" && localRewardBusy) ||
-        (typeof localRewardPending === "function" && localRewardPending())) {
+        (typeof localRewardPending === "function" && localRewardPending()) ||
+        (window.localGameStorage && window.localGameStorage.frozen)) {
       return { ok: false, reason: "reward_busy" };
     }
     const limit = typeof q7 === "number" ? (q7 | 0) : 1000;

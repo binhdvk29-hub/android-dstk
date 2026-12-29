@@ -90,7 +90,6 @@ fun AutoConfigDialog(
     var ttlBuyQtyText by remember(tabIndex) { mutableStateOf(currentConfig.ttlBuyQty.toString()) }
     var qhtBuyQtyText by remember(tabIndex) { mutableStateOf(currentConfig.qhtBuyQty.toString()) }
     var ldtUseQtyText by remember(tabIndex) { mutableStateOf(currentConfig.ldtUseQty.toString()) }
-    var ldtBuyQtyText by remember(tabIndex) { mutableStateOf(currentConfig.ldtBuyQty.toString()) }
     var autoCloseIdleSecText by remember(tabIndex) { mutableStateOf(currentConfig.autoCloseIdleSec.toString()) }
     var towerDailyLimitText by remember(tabIndex) { mutableStateOf(currentConfig.towerDailyLimit.toString()) }
     var towerStuckCdText by remember(tabIndex) { mutableStateOf(currentConfig.towerStuckCooldownMin.toString()) }
@@ -117,7 +116,7 @@ fun AutoConfigDialog(
         ttlBuyQty = parseClampedRange(ttlBuyQtyText, AutoConfig.BUY_QTY_MIN, AutoConfig.BUY_QTY_MAX, 1),
         qhtBuyQty = parseClampedRange(qhtBuyQtyText, AutoConfig.BUY_QTY_MIN, AutoConfig.BUY_QTY_MAX, 1),
         ldtUseQty = parseClamped(ldtUseQtyText, AutoConfig.LDT_QTY_MAX),
-        ldtBuyQty = parseClamped(ldtBuyQtyText, AutoConfig.LDT_QTY_MAX),
+        ldtBuyQty = AutoConfig.normalizeLdtBuyQty(draft.ldtBuyQty),
         autoCloseIdleSec = parseClamped(autoCloseIdleSecText, AutoConfig.AUTO_CLOSE_IDLE_MAX),
         towerDailyLimit = parseClamped(towerDailyLimitText, AutoConfig.TOWER_DAILY_LIMIT_MAX),
         towerStuckCooldownMin = parseClampedRange(
@@ -361,11 +360,10 @@ fun AutoConfigDialog(
                         useChecked = draft.ldtUse,
                         useQtyText = ldtUseQtyText,
                         buyChecked = draft.ldtMua,
-                        buyQtyText = ldtBuyQtyText,
+                        buyQty = AutoConfig.normalizeLdtBuyQty(draft.ldtBuyQty),
                         onToggleUse = { draft = draft.copy(ldtUse = it) },
                         onUseQtyChange = { ldtUseQtyText = it },
-                        onToggleBuy = { draft = draft.copy(ldtMua = it) },
-                        onBuyQtyChange = { ldtBuyQtyText = it }
+                        onSelectBuyMode = { enabled, qty -> draft = draft.copy(ldtMua = enabled, ldtBuyQty = qty) }
                     )
                     AutoCheckRow("Đổi Phúc Duyên", draft.pd, "auto_check_pd") {
                         draft = draft.copy(pd = it)
@@ -1778,12 +1776,14 @@ private fun LdtConfigCard(
     useChecked: Boolean,
     useQtyText: String,
     buyChecked: Boolean,
-    buyQtyText: String,
+    buyQty: Int,
     onToggleUse: (Boolean) -> Unit,
     onUseQtyChange: (String) -> Unit,
-    onToggleBuy: (Boolean) -> Unit,
-    onBuyQtyChange: (String) -> Unit
+    onSelectBuyMode: (Boolean, Int) -> Unit
 ) {
+    val normBuyQty = AutoConfig.normalizeLdtBuyQty(buyQty)
+    val buy1Checked = buyChecked && normBuyQty == 1
+    val buy10Checked = buyChecked && normBuyQty == 10
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1847,54 +1847,68 @@ private fun LdtConfigCard(
                     .fillMaxWidth()
                     .heightIn(min = 40.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                Text(
+                    text = "Mua KTC (20 KNB):",
+                    color = if (buyChecked) Color(0xFFFDE68A) else Color(0xFF94A3B8),
+                    fontSize = 9.5.sp,
+                    fontWeight = if (buyChecked) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier.weight(1f).padding(start = 6.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .clickable { onToggleBuy(!buyChecked) }
-                        .testTag("auto_check_ldtMua"),
+                        .clickable {
+                            if (buy1Checked) onSelectBuyMode(false, 1)
+                            else onSelectBuyMode(true, 1)
+                        }
+                        .testTag("auto_check_ldtMua1"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
-                        checked = buyChecked,
-                        onCheckedChange = onToggleBuy,
+                        checked = buy1Checked,
+                        onCheckedChange = { c -> onSelectBuyMode(c, 1) },
                         colors = CheckboxDefaults.colors(
                             checkedColor = Color(0xFFD4AF5E),
                             uncheckedColor = Color(0xFF64748B)
                         )
                     )
                     Text(
-                        text = "Mua LBDT (20 KNB)",
-                        color = if (buyChecked) Color(0xFFFDE68A) else Color(0xFF94A3B8),
+                        text = "Mua 1",
+                        color = if (buy1Checked) Color(0xFFFDE68A) else Color(0xFF94A3B8),
                         fontSize = 10.sp,
-                        fontWeight = if (buyChecked) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontWeight = if (buy1Checked) FontWeight.SemiBold else FontWeight.Normal
                     )
                 }
-                Text(text = "SL:", color = Color(0xFF94A3B8), fontSize = 9.5.sp)
-                OutlinedTextField(
-                    value = buyQtyText,
-                    onValueChange = { raw -> onBuyQtyChange(raw.filter { it.isDigit() }.take(3)) },
-                    enabled = buyChecked,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFFF2D18C),
-                        unfocusedBorderColor = Color(0xFF5A4929),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    ),
-                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 11.sp),
+                Row(
                     modifier = Modifier
-                        .width(66.dp)
-                        .height(48.dp)
-                        .testTag("auto_num_ldtBuyQty")
-                )
+                        .clickable {
+                            if (buy10Checked) onSelectBuyMode(false, 10)
+                            else onSelectBuyMode(true, 10)
+                        }
+                        .testTag("auto_check_ldtMua10"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = buy10Checked,
+                        onCheckedChange = { c -> onSelectBuyMode(c, 10) },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = Color(0xFFD4AF5E),
+                            uncheckedColor = Color(0xFF64748B)
+                        )
+                    )
+                    Text(
+                        text = "Mua 10",
+                        color = if (buy10Checked) Color(0xFFFDE68A) else Color(0xFF94A3B8),
+                        fontSize = 10.sp,
+                        fontWeight = if (buy10Checked) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                }
             }
             Text(
-                text = "Nhập 1–100 hoặc 0 = tối đa máy chủ (hiện 100/ngày, +1 lượt/cái).",
+                text = "Dùng LBDT: 1–100 (0 = tối đa server). Mua KTC (20 KNB): tích Mua 1 hoặc Mua 10 (bỏ tích cả 2 = tắt).",
                 color = Color(0xFF94A3B8),
                 fontSize = 8.5.sp,
                 modifier = Modifier.padding(start = 6.dp, end = 4.dp, bottom = 2.dp)
