@@ -363,7 +363,7 @@ class V622PortedFeaturesTest {
         assertTrue(inj.contains("window.__VLM_TOWER_EASE__"))
         assertTrue(inj.contains("window.__VLM_DAILY_REPORT__") && inj.contains("vlm_daily_shards_v1_"))
         val cs = java.io.File("src/main/java/com/example/ui/components/ControlSheet.kt").readText(Charsets.UTF_8)
-        assertTrue(cs.contains("Thống kê ngày (Chuẩn server)") && cs.contains("onRefreshDailyReport"))
+        assertTrue(cs.contains("Thống kê ngày · Chỉ acc:") && cs.contains("onRefreshDailyReport"))
         assertTrue(inj.contains("window.__VLM_SYNC_TOWER_PAID__") && inj.contains("towerPaidToday"))
         assertTrue(inj.contains("SK_150") && inj.contains("best150"))
         assertTrue(inj.contains("vlm_tower_srv_cap_v1_"))

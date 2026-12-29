@@ -167,6 +167,8 @@ fun ControlSheet(
 
     if (showLogDialog) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
+        val curCharName = dailyReports[tabIndex]?.optString("charName")?.takeIf { it.isNotBlank() }
+            ?: tabLabel.ifBlank { "Tab ${tabIndex + 1}" }
         val tabPrefix = "[Tab ${tabIndex + 1}]"
         val visibleLogs: List<String> = remember(gameLogs, filterCurrentTabOnly, tabPrefix) {
             if (filterCurrentTabOnly) gameLogs.filter { it.contains(tabPrefix) } else gameLogs
@@ -258,15 +260,15 @@ fun ControlSheet(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         SegmentButton(
-                            label = "Tab ${tabIndex + 1}",
+                            label = "👤 Chỉ acc này ($curCharName)",
                             selected = filterCurrentTabOnly,
-                            modifier = Modifier.weight(1f).height(28.dp),
+                            modifier = Modifier.weight(1.25f).height(28.dp),
                             onClick = { filterCurrentTabOnly = true }
                         )
                         SegmentButton(
-                            label = "Tất cả",
+                            label = "👥 Tất cả",
                             selected = !filterCurrentTabOnly,
-                            modifier = Modifier.weight(1f).height(28.dp),
+                            modifier = Modifier.weight(0.75f).height(28.dp),
                             onClick = { filterCurrentTabOnly = false }
                         )
                     }
@@ -283,10 +285,15 @@ fun ControlSheet(
                             .padding(7.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text("📊 Thống kê ngày (Chuẩn server)", color = Color(0xFFFCD34D), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (filterCurrentTabOnly) "📊 Thống kê ngày · Chỉ acc: $curCharName" else "📊 Thống kê ngày · Tổng hợp tất cả tab",
+                            color = Color(0xFFFCD34D),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                         if (reportSummaryText == null) {
                             Text(
-                                text = if (dailyReportLoading) "⏳ Đang tải thống kê từ server..." else "Chưa có dữ liệu (bấm 🔄 Làm mới khi tab đang online).",
+                                text = if (dailyReportLoading) "⏳ Đang tải thống kê từ server..." else if (filterCurrentTabOnly) "Chưa có dữ liệu cho $curCharName (bấm 🔄 Làm mới khi tab đang online)." else "Chưa có dữ liệu (bấm 🔄 Làm mới khi tab đang online).",
                                 color = TextMuted,
                                 fontSize = 9.5.sp
                             )

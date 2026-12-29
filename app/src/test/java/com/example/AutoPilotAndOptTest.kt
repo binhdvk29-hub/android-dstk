@@ -380,4 +380,12 @@ class AutoPilotAndOptTest {
         assertTrue(gcScript.contains("items.length > 12"))
         assertTrue(gcScript.contains("const maxFloating = 4;"))
     }
+
+    @Test
+    fun controlSheet_defaultsToCurrentAccountOnlyAndShowsName() {
+        val src = java.io.File("src/main/java/com/example/ui/components/ControlSheet.kt").readText(Charsets.UTF_8)
+        assertTrue(src.contains("var filterCurrentTabOnly by remember { mutableStateOf(true) }"))
+        assertTrue(src.contains("👤 Chỉ acc này (\$curCharName)"))
+        assertTrue(src.contains("📊 Thống kê ngày · Chỉ acc: \$curCharName"))
+    }
 }
