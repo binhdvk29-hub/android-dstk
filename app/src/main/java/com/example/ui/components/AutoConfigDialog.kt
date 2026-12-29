@@ -463,7 +463,7 @@ fun AutoConfigDialog(
                     AutoNumberRow(
                         label = "Giới hạn tầng Leo Tháp / ngày",
                         value = towerDailyLimitText,
-                        suffix = "tầng (0 = không giới hạn)",
+                        suffix = "tầng (0 = không giới hạn · mặc định 2000)",
                         max = AutoConfig.TOWER_DAILY_LIMIT_MAX,
                         testTag = "auto_num_towerDailyLimit"
                     ) { towerDailyLimitText = it }

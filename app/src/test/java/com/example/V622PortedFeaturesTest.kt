@@ -212,7 +212,7 @@ class V622PortedFeaturesTest {
         assertTrue(script.contains("dtCanUseLdt"))
         assertTrue(script.contains("mode_finish_farm"))
         assertTrue(script.contains("st_wait_sync"))
-        assertTrue(script.contains("vlmauto-121"))
+        assertTrue(script.contains(com.example.webview.GameAutoPilot.SCRIPT_VER))
         assertTrue(script.contains("submitDaTauGoldIfReady"))
         assertTrue(script.contains("__vlmManualPauseUntil"))
         assertTrue(script.contains("world-boss-native-hud"))
@@ -329,5 +329,32 @@ class V622PortedFeaturesTest {
         assertTrue(patchedCode.contains("dtGoldReady"))
         assertTrue(patchedCode.contains("typeof T4 === \"number\""))
         assertTrue(patchedCode.contains("const serverAuth = typeof localEquipmentSourceActive === \"function\" && localEquipmentSourceActive();"))
+    }
+
+    @Test
+    fun v1050_towerDailyLimit2000_migration_andLatentBugFixes() {
+        assertEquals(2000, com.example.webview.AutoConfig().towerDailyLimit)
+        val migrated = com.example.webview.AutoConfig.fromJson(org.json.JSONObject().put("towerDailyLimit", 500).toString())
+        assertEquals(2000, migrated.towerDailyLimit)
+        assertTrue(migrated.towerDailyLimit2000Migrated)
+        val zeroKept = com.example.webview.AutoConfig.fromJson(org.json.JSONObject().put("towerDailyLimit", 0).toString())
+        assertEquals(0, zeroKept.towerDailyLimit)
+        val customKept = com.example.webview.AutoConfig.fromJson(org.json.JSONObject().put("towerDailyLimit", 1234).toString())
+        assertEquals(1234, customKept.towerDailyLimit)
+        val postMigrateManual500 = com.example.webview.AutoConfig.fromJson(
+            org.json.JSONObject().put("towerDailyLimit", 500).put("towerDailyLimit2000Migrated", true).toString()
+        )
+        assertEquals(500, postMigrateManual500.towerDailyLimit)
+
+        val inj = java.io.File("src/main/java/com/example/webview/GameScriptInjector.kt").readText(Charsets.UTF_8)
+        assertTrue(inj.contains("if (__cap > 0)"))
+        assertTrue(inj.contains("match(/đã nhận thưởng lần đầu đủ"))
+        assertTrue(inj.contains("window.__VLM_TOWER_KEEP_AFTER_LIMIT__"))
+        assertTrue(inj.contains("vlm_tower_srv_cap_v1_"))
+
+        val ap = java.io.File("src/main/java/com/example/webview/GameAutoPilot.kt").readText(Charsets.UTF_8)
+        assertTrue(ap.contains("window.__VLM_TOWER_KEEP_AFTER_LIMIT__ = (A.cfg.towerAfterLimitMode === 'keep');"))
+        assertTrue(ap.contains("wbTowerOn") || ap.contains("wdTowerOn"))
+        assertTrue(ap.contains("Đạt giới hạn Tháp → chuyển Luyện Công"))
     }
 }

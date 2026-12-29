@@ -126,7 +126,8 @@ data class AutoConfig(
     val doAssassinBoat: Boolean = true,
     val worldBossHk: Boolean = true,
     val autoCloseIdleSec: Int = 0,
-    val towerDailyLimit: Int = 0,
+    val towerDailyLimit: Int = 2000,
+    val towerDailyLimit2000Migrated: Boolean = true,
     val towerAfterLimitMode: String = "farm",
     val towerAntiStuck: Boolean = false,
     val towerStuckCooldownMin: Int = 10,
@@ -190,6 +191,7 @@ data class AutoConfig(
         o.put("worldBossHk", worldBossHk)
         o.put("autoCloseIdleSec", clampAutoCloseIdleSec(autoCloseIdleSec))
         o.put("towerDailyLimit", clampTowerDailyLimit(towerDailyLimit))
+        o.put("towerDailyLimit2000Migrated", towerDailyLimit2000Migrated)
         o.put("towerAfterLimitMode", normalizeTowerAfterLimitMode(towerAfterLimitMode))
         o.put("towerAntiStuck", towerAntiStuck)
         o.put("towerStuckCooldownMin", clampTowerStuckCooldownMin(towerStuckCooldownMin))
@@ -703,7 +705,12 @@ data class AutoConfig(
                 doAssassinBoat = o.optBoolean("doAssassinBoat", DEF.doAssassinBoat),
                 worldBossHk = o.optBoolean("worldBossHk", DEF.worldBossHk),
                 autoCloseIdleSec = clampAutoCloseIdleSec(o.optInt("autoCloseIdleSec", DEF.autoCloseIdleSec)),
-                towerDailyLimit = clampTowerDailyLimit(o.optInt("towerDailyLimit", DEF.towerDailyLimit)),
+                towerDailyLimit = run {
+                    val migrated2000 = o.optBoolean("towerDailyLimit2000Migrated", false)
+                    val raw = clampTowerDailyLimit(o.optInt("towerDailyLimit", DEF.towerDailyLimit))
+                    if (!migrated2000 && raw == 500) 2000 else raw
+                },
+                towerDailyLimit2000Migrated = true,
                 towerAfterLimitMode = normalizeTowerAfterLimitMode(o.optString("towerAfterLimitMode", DEF.towerAfterLimitMode)),
                 towerAntiStuck = o.optBoolean("towerAntiStuck", DEF.towerAntiStuck),
                 towerStuckCooldownMin = clampTowerStuckCooldownMin(o.optInt("towerStuckCooldownMin", DEF.towerStuckCooldownMin)),
@@ -1288,7 +1295,7 @@ class GameAutoPilot(
     targetPriority: 'near', antiLagCorner: true, antiLagDelaySec: 12, ttlBuyQty: 1, tt2BuyQty: 1, qhtBuyQty: 1,
     evChristmasCheckIn: false, evChristmasEscort: false, evChristmasBoss: false, evChristmasTree: false,
     autoRewards: false, doAssassinBoat: true,
-    autoCloseIdleSec: 0, towerDailyLimit: 0, towerAfterLimitMode: 'farm', towerAntiStuck: false, towerStuckCooldownMin: 10,
+    autoCloseIdleSec: 0, towerDailyLimit: 2000, towerAfterLimitMode: 'farm', towerAntiStuck: false, towerStuckCooldownMin: 10,
     sellSharedGoldSets: [],
     autoExchangeGoldSets: false,
     exchangeGoldSets: ['kim_phong', 'thien_hoang', 'dinh_quoc'],
@@ -1751,8 +1758,9 @@ class GameAutoPilot(
       var rawIdleClose = parseInt(A.cfg.autoCloseIdleSec, 10);
       A.cfg.autoCloseIdleSec = isNaN(rawIdleClose) ? 0 : Math.min(300, Math.max(0, rawIdleClose));
       var rawTdl = parseInt(A.cfg.towerDailyLimit, 10);
-      A.cfg.towerDailyLimit = isNaN(rawTdl) ? 0 : Math.min(50000, Math.max(0, rawTdl));
+      A.cfg.towerDailyLimit = isNaN(rawTdl) ? 2000 : Math.min(50000, Math.max(0, rawTdl));
       A.cfg.towerAfterLimitMode = String(A.cfg.towerAfterLimitMode || '').toLowerCase().trim() === 'keep' ? 'keep' : 'farm';
+      window.__VLM_TOWER_KEEP_AFTER_LIMIT__ = (A.cfg.towerAfterLimitMode === 'keep');
       A.cfg.towerAntiStuck = !!A.cfg.towerAntiStuck;
       var rawTsc = parseInt(A.cfg.towerStuckCooldownMin, 10);
       A.cfg.towerStuckCooldownMin = isNaN(rawTsc) ? 10 : Math.min(180, Math.max(2, rawTsc));
@@ -2090,9 +2098,12 @@ class GameAutoPilot(
             writeWbPrev('');
             if (prevWbM && (prevWbM === 'farm' || prevWbM === 'tower' || prevWbM === 'quest')) {
               var livePost = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function') ? window.__VLM_GAME_STATE__.getLive() : null;
+              var wbLim = Math.max(0, parseInt(A.cfg.towerDailyLimit, 10) || 0);
+              var wbCnt = Number(A.towerTodayCnt) || 0;
               var towerCdBlk = Boolean(
                 prevWbM === 'tower' && A.cfg.towerAfterLimitMode !== 'keep' && (
                   (livePost && livePost.towerDailyCapped === true) ||
+                  (wbLim > 0 && wbCnt >= wbLim) ||
                   (A.cfg.towerAntiStuck && A.towerStuckUntil > nowMs)
                 )
               );
@@ -2124,9 +2135,12 @@ class GameAutoPilot(
       A.worldBossHkPrev = null;
       writeWbPrev('');
       var livePend = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function') ? window.__VLM_GAME_STATE__.getLive() : null;
+      var pendLim = Math.max(0, parseInt(A.cfg.towerDailyLimit, 10) || 0);
+      var pendCnt = Number(A.towerTodayCnt) || 0;
       var pendTowerBlk = Boolean(
         pendingPrev === 'tower' && A.cfg.towerAfterLimitMode !== 'keep' && (
           (livePend && livePend.towerDailyCapped === true) ||
+          (pendLim > 0 && pendCnt >= pendLim) ||
           (A.cfg.towerAntiStuck && A.towerStuckUntil > nowMs)
         )
       );
@@ -4503,7 +4517,7 @@ class GameAutoPilot(
     var liveBf = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
       ? window.__VLM_GAME_STATE__.getLive()
       : null;
-    if (liveBf && liveBf.inWb) return false;
+    if (liveBf && (liveBf.inWb || liveBf.inVa || liveBf.inWorldBossArena)) return false;
     var anyActive = !!(A.cfg.ttl || A.cfg.tt2 || A.cfg.qht || A.cfg.ttlMua || A.cfg.tt2Mua || A.cfg.qhtMua);
     if (!anyActive || A.buffBusy) return false;
     if (!isV622InGame()) return false;
@@ -8622,6 +8636,8 @@ class GameAutoPilot(
     }
     var effectiveBestA = tdObj ? Math.max(liveTowerBest, tdObj.maxBest) : liveTowerBest;
     var towerTodayCnt = (tdObj && effectiveBestA >= tdObj.startFloor) ? (effectiveBestA - tdObj.startFloor) : 0;
+    A.towerTodayCnt = towerTodayCnt;
+    window.__VLM_TOWER_KEEP_AFTER_LIMIT__ = (A.cfg.towerAfterLimitMode === 'keep');
     var reachedTowerLimit = Boolean(
       (afterTowerActive || forceOnlyTower) &&
       A.cfg.towerAfterLimitMode !== 'keep' &&
@@ -8776,8 +8792,10 @@ class GameAutoPilot(
         A.pbOut = 0;
         A.cool['mode_' + want] = Date.now() + 3500;
         if (want === 'dg' && !A.pbStartedAt) A.pbStartedAt = now;
-        if (want === 'farm' && afterFarmActive) {
-          note('Chuyen Che do: Luyen Cong (xong Da Tau, Pho Ban, Thien Bao Kho)');
+        if (want === 'farm') {
+          note(afterFarmActive
+            ? 'Chuyen Che do: Luyen Cong (xong Da Tau, Pho Ban, Thien Bao Kho)'
+            : (reachedTowerLimit ? 'Đạt giới hạn Tháp → chuyển Luyện Công' : 'Tạm nghỉ Tháp → chuyển Luyện Công'));
           if (A.cfg.farmMap) {
             await sleep(420);
             await selectTrainingMap(I, A.cfg.farmMap);
@@ -9213,8 +9231,15 @@ class GameAutoPilot(
       if (!A.stuckInTownSince) A.stuckInTownSince = Date.now();
       if (Date.now() - A.stuckInTownSince >= 4000 && !isGameTxBusy() &&
           window.__VLM_TOWN_RUNNER__ && typeof window.__VLM_TOWN_RUNNER__.confirmReturn === 'function') {
+        var wdTowerLim = Math.max(0, parseInt(A.cfg.towerDailyLimit, 10) || 0);
+        var wdTowerCnt = Number(A.towerTodayCnt) || 0;
+        var wdTowerOn = Boolean((A.cfg.afterDailyEnabled && !A.cfg.afterDailyFarm && A.cfg.thap) || A.cfg.thapNeDon);
+        var wdTowerReached = Boolean(
+          A.cfg.towerAfterLimitMode !== 'keep' &&
+          ((liveWb.towerDailyCapped === true) || (wdTowerLim > 0 && wdTowerCnt >= wdTowerLim))
+        );
         var wantRetA = (A.cfg.dt && liveWb.dtToday < (liveWb.dtLimit || 40)) ? 'quest'
-          : (((A.cfg.thap || A.cfg.thapNeDon) && A.cfg.towerAfterLimitMode !== 'keep' && liveWb.towerDailyCapped !== true && !(A.cfg.towerAntiStuck && A.towerStuckUntil > Date.now())) ? 'tower' : 'farm');
+          : ((wdTowerOn && !wdTowerReached && !(A.cfg.towerAntiStuck && A.towerStuckUntil > Date.now())) ? 'tower' : 'farm');
         var wrA = await window.__VLM_TOWN_RUNNER__.confirmReturn(wantRetA, 6).catch(function () { return null; });
         if (wrA && wrA.returned) {
           A.stuckInTownSince = 0;
@@ -9239,7 +9264,7 @@ class GameAutoPilot(
     } else {
       A.stuckInTownSince = 0;
     }
-    var canRunGoldSetNow = ingame && !isTownBlk() && !A.busy && !isGameTxBusy() && !(liveWb && (liveWb.inTower || liveWb.inDg || liveWb.inWorldBossArena));
+    var canRunGoldSetNow = ingame && !isTownBlk() && !A.busy && !isGameTxBusy() && !(liveWb && (liveWb.inTower || liveWb.inDg || liveWb.inWorldBossArena || liveWb.inVa));
     if (canRunGoldSetNow && keepGoldSetIds.length > 0 &&
         Date.now() - (A.lastGoldSetAt || 0) >= 30000 &&
         window.__VLM_GAME_ACTIONS__ && typeof window.__VLM_GAME_ACTIONS__.exchangeGoldSets === 'function') {
