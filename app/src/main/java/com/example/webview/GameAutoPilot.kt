@@ -125,6 +125,7 @@ data class AutoConfig(
     val autoRewards: Boolean = false,
     val doAssassinBoat: Boolean = true,
     val worldBossHk: Boolean = true,
+    val doFieldGoldBoss: Boolean = true,
     val autoCloseIdleSec: Int = 0,
     val towerDailyLimit: Int = 500,
     val towerDailyLimit2000Migrated: Boolean = true,
@@ -191,6 +192,7 @@ data class AutoConfig(
         o.put("autoRewards", autoRewards)
         o.put("doAssassinBoat", doAssassinBoat)
         o.put("worldBossHk", worldBossHk)
+        o.put("doFieldGoldBoss", doFieldGoldBoss)
         o.put("autoCloseIdleSec", clampAutoCloseIdleSec(autoCloseIdleSec))
         o.put("towerDailyLimit", clampTowerDailyLimit(towerDailyLimit))
         o.put("towerDailyLimit2000Migrated", towerDailyLimit2000Migrated)
@@ -711,6 +713,7 @@ data class AutoConfig(
                 autoRewards = o.optBoolean("autoRewards", DEF.autoRewards),
                 doAssassinBoat = o.optBoolean("doAssassinBoat", DEF.doAssassinBoat),
                 worldBossHk = o.optBoolean("worldBossHk", DEF.worldBossHk),
+                doFieldGoldBoss = o.optBoolean("doFieldGoldBoss", DEF.doFieldGoldBoss),
                 autoCloseIdleSec = clampAutoCloseIdleSec(o.optInt("autoCloseIdleSec", DEF.autoCloseIdleSec)),
                 towerDailyLimit = run {
                     val migrated2000 = o.optBoolean("towerDailyLimit2000Migrated", false)
@@ -769,7 +772,7 @@ class GameAutoPilot(
         private const val TICK_MS = 25_000L
         private const val FULL_EVERY = 5L
         private const val SWEEP_7M_MS = 7L * 60L * 1000L
-        const val SCRIPT_VER = "vlmauto-128"
+        const val SCRIPT_VER = "vlmauto-129"
         const val KNB_NGAY_MAX = 1000
     }
 
@@ -1306,7 +1309,7 @@ class GameAutoPilot(
     ttlMua: false, tt2: true, tt2Mua: false, pb: true, afterDailyEnabled: false, afterDailyFarm: false, farmMap: '', tbk: false, thap: false, thapAfterMode: 'NORMAL', thapNeDon: false, thapNeDonStyle: 'AUTO', thapMainSkill: '', qht: false, qhtMua: false,
     targetPriority: 'near', antiLagCorner: true, antiLagDelaySec: 12, ttlBuyQty: 1, tt2BuyQty: 1, qhtBuyQty: 1,
     evChristmasCheckIn: false, evChristmasEscort: false, evChristmasBoss: false, evChristmasTree: false,
-    autoRewards: false, doAssassinBoat: true,
+    autoRewards: false, doAssassinBoat: true, worldBossHk: true, doFieldGoldBoss: true,
     autoCloseIdleSec: 0, towerDailyLimit: 500, towerAfterLimitMode: 'farm', autoTowerEase: false, towerAntiStuck: false, towerStuckCooldownMin: 10,
     sellSharedGoldSets: [],
     autoExchangeGoldSets: false,
@@ -1389,6 +1392,15 @@ class GameAutoPilot(
     if (na.indexOf('hoang kim mon phai') >= 0 || /\bhkmp\b/.test(na)) return true;
     if (na.indexOf('can khon') >= 0 || na.indexOf('vo danh') >= 0 || na.indexOf('than ma') >= 0) return true;
     return false;
+  }
+
+  function wantHuntFieldGoldBoss(liveObj) {
+    if (A.cfg.doFieldGoldBoss === false) return false;
+    var lv = liveObj || ((window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function') ? window.__VLM_GAME_STATE__.getLive() : null);
+    if (!lv || (lv.lvl | 0) < 90) return false;
+    var gb = lv.goldBoss;
+    if (gb && (gb.done || gb.wait === 'new' || gb.wait === 'weak')) return false;
+    return true;
   }
 
   function isGameTxBusy() {
@@ -8565,7 +8577,16 @@ class GameAutoPilot(
     var tbkCon = tbkEnabled && !tbkXong() && !(A.cool.tbk_skip_err && now < A.cool.tbk_skip_err);
     var dailyDone = !dtCon && !stCon && !pldCon && !pbCon && !tbkCon;
     var afterTowerActive = !forceOnlyTower && !!(A.cfg.afterDailyEnabled && A.cfg.thap && !A.cfg.afterDailyFarm) && dailyDone;
-    var afterFarmActive = !forceOnlyTower && !!(A.cfg.afterDailyEnabled && !afterTowerActive && (A.cfg.afterDailyFarm || A.cfg.farmMap)) && dailyDone;
+    var gbLiveChk = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function') ? window.__VLM_GAME_STATE__.getLive() : null;
+    var gbWantHuntA = wantHuntFieldGoldBoss(gbLiveChk);
+    if (afterTowerActive && gbWantHuntA) {
+      afterTowerActive = false;
+      if (ready('gb_defer_tower_note', 45000)) {
+        var gbInfoN = (gbLiveChk && gbLiveChk.goldBoss) || {};
+        note('👑 Ưu tiên săn Trùm HK (' + (gbInfoN.kills | 0) + '/' + ((gbInfoN.perDay | 0) || 5) + ') trước khi Leo Tháp');
+      }
+    }
+    var afterFarmActive = !forceOnlyTower && !!(A.cfg.afterDailyEnabled && !afterTowerActive && (A.cfg.afterDailyFarm || A.cfg.farmMap || (gbWantHuntA && A.cfg.thap))) && dailyDone;
     var towerModeLabel = (A.cfg.thapAfterMode === 'ORBIT') ? 'Xa em ra' : ((A.cfg.thapAfterMode === 'CORNER') ? 'Om goc' : 'Binh thuong');
 
     if (forceOnlyTower && justSaved && ready('only_tower_note', 8000)) {
@@ -9089,6 +9110,20 @@ class GameAutoPilot(
       }
       return;
     }
+    if (A.cfg.doFieldGoldBoss !== false && liveWb && liveWb.goldBoss && liveWb.goldBoss.active &&
+        !liveWb.town && !liveWb.inTower && !liveWb.inDg && !liveWb.inSat && !liveWb.inVa && !liveWb.inWorldBossArena && !liveWb.dead) {
+      try { if (window.__VLM_GAME_ACTIONS__ && typeof window.__VLM_GAME_ACTIONS__.focusFieldGoldBoss === 'function') window.__VLM_GAME_ACTIONS__.focusFieldGoldBoss(); } catch (eGbF) {}
+      ensureGameAutoOn(false);
+      A.antiLagStuckSince = 0;
+      if (ready('gb_fight_note', 12000)) {
+        var gbA = liveWb.goldBoss;
+        var gbLs = Math.max(0, gbA.leftSec | 0);
+        var gbMm = Math.floor(gbLs / 60);
+        var gbSs = (gbLs % 60 < 10 ? '0' : '') + (gbLs % 60);
+        note('👑 Đang hạ Trùm Hoàng Kim (' + (gbA.hpPct || '?') + '% · còn ' + gbMm + ':' + gbSs + ' · ' + (gbA.kills | 0) + '/' + ((gbA.perDay | 0) || 5) + ')');
+      }
+      return;
+    }
     var keepGoldSetIds = (A.cfg.autoExchangeGoldSets === true && Array.isArray(A.cfg.exchangeGoldSets))
       ? A.cfg.exchangeGoldSets
       : [];
@@ -9257,7 +9292,8 @@ class GameAutoPilot(
         return;
       }
     }
-    if (ingame && isTownBlk() && !A.busy && !isGameTxBusy() && !(liveWb && (liveWb.town || liveWb.inDg || liveWb.inSat || liveWb.inBattlefield || liveWb.inWorldBossArena || liveWb.inVa || liveWb.dead || (liveWb.tpCd || 0) > 0))) {
+    if (ingame && isTownBlk() && !A.busy && !isGameTxBusy() && !(liveWb && (liveWb.town || liveWb.inDg || liveWb.inSat || liveWb.inBattlefield || liveWb.inWorldBossArena || liveWb.inVa || liveWb.dead || (liveWb.tpCd || 0) > 0 || (A.cfg.doFieldGoldBoss !== false && liveWb.goldBoss && liveWb.goldBoss.active)))) {
+      var gbSoonA = Boolean(A.cfg.doFieldGoldBoss !== false && liveWb && liveWb.goldBoss && !liveWb.goldBoss.active && !liveWb.goldBoss.done && !liveWb.goldBoss.wait && liveWb.goldBoss.nextSpawnSec >= 0 && liveWb.goldBoss.nextSpawnSec <= 120);
       var invLenA = (liveWb && typeof liveWb.invCount === 'number') ? liveWb.invCount : 0;
       var invMaxA = (liveWb && typeof liveWb.invMax === 'number' && liveWb.invMax > 0) ? liveWb.invMax : 60;
       var invNearA = Boolean(A.cfg.autoSellTown && invMaxA > 0 && invLenA >= invMaxA - 1);
@@ -9278,7 +9314,7 @@ class GameAutoPilot(
         startTripA('Bán đồ ' + invLenA + '/' + invMaxA, true);
         return;
       }
-      if (!(liveWb && liveWb.inTower)) {
+      if (!(liveWb && liveWb.inTower) && !gbSoonA) {
         if (A.buffNeedsTown && Date.now() - (A.lastTownBuffTripAt || 0) >= 10 * 60000) {
           A.lastTownBuffTripAt = Date.now();
           startTripA('Dùng/mua Buff', false);
@@ -9316,7 +9352,7 @@ class GameAutoPilot(
           ((liveWb.towerDailyCapped === true) || (wdTowerLim > 0 && wdTowerCnt >= wdTowerLim))
         );
         var wantRetA = (A.cfg.dt && liveWb.dtToday < (liveWb.dtLimit || 40)) ? 'quest'
-          : ((wdTowerOn && !wdTowerReached && !(A.cfg.towerAntiStuck && A.towerStuckUntil > Date.now())) ? 'tower' : 'farm');
+          : ((wdTowerOn && !wdTowerReached && !wantHuntFieldGoldBoss(liveWb) && !(A.cfg.towerAntiStuck && A.towerStuckUntil > Date.now())) ? 'tower' : 'farm');
         var wrA = await window.__VLM_TOWN_RUNNER__.confirmReturn(wantRetA, 6).catch(function () { return null; });
         if (wrA && wrA.returned) {
           A.stuckInTownSince = 0;

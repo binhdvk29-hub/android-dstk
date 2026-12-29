@@ -373,6 +373,7 @@ fun AutoConfigDialog(
                     }
                     AutoCheckRow("Boss tuần (Khiêu chiến + Nhận rương)", draft.wb, "auto_check_wb") { draft = draft.copy(wb = it) }
                     AutoCheckRow("Boss Hoàng Kim Thế Giới (12h & 22h)", draft.worldBossHk, "auto_check_worldBossHk") { draft = draft.copy(worldBossHk = it) }
+                    AutoCheckRow("👑 Ưu tiên săn Trùm Hoàng Kim (5/5 · trước Leo Tháp)", draft.doFieldGoldBoss, "auto_check_field_gold_boss") { draft = draft.copy(doFieldGoldBoss = it) }
 
                     // 3. Ưu tiên sau khi hết hoạt động: Luyện Công (+ Chọn map) HOẶC Leo Tháp (Xa em ra / Bình thường)
                     AutoCheckRow(
