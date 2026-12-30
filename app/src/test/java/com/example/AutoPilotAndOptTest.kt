@@ -395,10 +395,12 @@ class AutoPilotAndOptTest {
         assertTrue(injSrc.contains("vlm_gb_done_v1:"))
         assertTrue(injSrc.contains("if (!out.done && info.boss && info.alive !== false)"))
         assertTrue(injSrc.contains("if (outcome && outcome.goldBoss)"))
-        assertTrue(injSrc.contains("đủ\\s*(\\d+)\\s*\\/\\s*(\\d+)"))
+        assertTrue(injSrc.contains("var dm = txt.match(/(\\d+)\\s*\\/\\s*(\\d+)/);"))
+        assertTrue(injSrc.contains("enterTower: function () {"))
 
         val apSrc = java.io.File("src/main/java/com/example/webview/GameAutoPilot.kt").readText(Charsets.UTF_8)
         assertTrue(apSrc.contains("if (inTowerRightNow) {"))
+        assertTrue(apSrc.contains("window.__VLM_GAME_ACTIONS__.enterTower()"))
         assertFalse(apSrc.contains("if (inTowerRightNow || domModeTower === 'tower') {"))
     }
 }

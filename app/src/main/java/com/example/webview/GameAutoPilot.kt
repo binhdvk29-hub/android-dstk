@@ -8266,6 +8266,13 @@ class GameAutoPilot(
     }
 
     async function switchMode(targetMode) {
+      if (targetMode === 'tower' && window.__VLM_GAME_ACTIONS__ && typeof window.__VLM_GAME_ACTIONS__.enterTower === 'function') {
+        var etDirect = window.__VLM_GAME_ACTIONS__.enterTower();
+        if (etDirect && etDirect.ok) {
+          ensureGameAutoOn(false);
+          return true;
+        }
+      }
       if (targetMode !== 'tower' && targetMode !== 'tbk') {
         try { if (typeof releaseOrbitKeys === 'function') releaseOrbitKeys(); } catch (eSwRel) {}
         var r = await api('cheDo', { m: targetMode }, 2200);
@@ -8865,11 +8872,23 @@ class GameAutoPilot(
         ensureGameAutoOn(false);
         logTowerCombatProfileOnce();
       } else {
-        if (!justSaved && (!ranh() || !ready('mode_tower', 4500))) return;
-        A.cool.mode_tower = Date.now() + 4500;
-        if (await switchMode('tower')) {
-          note((forceOnlyTower ? 'Chi Leo Thap: ' : 'Xong hoat dong -> ') + 'Chuyen Leo Thap (' + towerModeLabel + ')');
-          logTowerCombatProfileOnce();
+        var canDirectTower = !justSaved && !isGameTxBusy() && ready('mode_tower', 4500) &&
+          window.__VLM_GAME_ACTIONS__ && typeof window.__VLM_GAME_ACTIONS__.enterTower === 'function';
+        if (canDirectTower) {
+          A.cool.mode_tower = Date.now() + 4500;
+          var etRes = window.__VLM_GAME_ACTIONS__.enterTower();
+          if (etRes && etRes.ok) {
+            ensureGameAutoOn(false);
+            note((forceOnlyTower ? 'Chi Leo Thap: ' : 'Xong hoat dong -> ') + 'Chuyen Leo Thap (' + towerModeLabel + ')');
+            logTowerCombatProfileOnce();
+          }
+        } else {
+          if (!justSaved && (!ranh() || !ready('mode_tower', 4500))) return;
+          A.cool.mode_tower = Date.now() + 4500;
+          if (await switchMode('tower')) {
+            note((forceOnlyTower ? 'Chi Leo Thap: ' : 'Xong hoat dong -> ') + 'Chuyen Leo Thap (' + towerModeLabel + ')');
+            logTowerCombatProfileOnce();
+          }
         }
       }
     } else if (want && (mode !== want || (domMode && domMode !== want) || (inTowerRightNow && want !== 'tower'))) {
