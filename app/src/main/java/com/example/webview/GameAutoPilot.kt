@@ -1322,6 +1322,7 @@ class GameAutoPilot(
   var A = {
     cfg: Object.assign({}, DEF, CFG0 || {}),
     busy: false,
+    gbUnknownSince: 0,
     txBusy: false,
     txCooldownUntil: 0,
     assistRunning: false,
@@ -1395,11 +1396,15 @@ class GameAutoPilot(
   }
 
   function wantHuntFieldGoldBoss(liveObj) {
-    if (A.cfg.doFieldGoldBoss === false) return false;
+    if (A.cfg.doFieldGoldBoss === false) { A.gbUnknownSince = 0; return false; }
     var lv = liveObj || ((window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function') ? window.__VLM_GAME_STATE__.getLive() : null);
-    if (!lv || (lv.lvl | 0) < 90) return false;
+    if (!lv || (lv.lvl | 0) < 90) { A.gbUnknownSince = 0; return false; }
     var gb = lv.goldBoss;
-    if (gb && (gb.done || gb.wait === 'new' || gb.wait === 'weak')) return false;
+    if (gb && (gb.done || gb.wait === 'new' || gb.wait === 'weak')) { A.gbUnknownSince = 0; return false; }
+    if (gb && gb.known) { A.gbUnknownSince = 0; return true; }
+    if (A.gbUnknownSince > 0 && Date.now() - A.gbUnknownSince >= 45000) return false;
+    var onFieldNow = !lv.town && !lv.inTower && !lv.inDg && !lv.inSat && !lv.dead && !lv.inWorldBossArena && !lv.inVa && !lv.inBattlefield;
+    if (onFieldNow && !A.gbUnknownSince) A.gbUnknownSince = Date.now();
     return true;
   }
 
@@ -8881,6 +8886,8 @@ class GameAutoPilot(
             ensureGameAutoOn(false);
             note((forceOnlyTower ? 'Chi Leo Thap: ' : 'Xong hoat dong -> ') + 'Chuyen Leo Thap (' + towerModeLabel + ')');
             logTowerCombatProfileOnce();
+          } else if (etRes && !etRes.ok && ready('tower_enter_fail_note', 15000)) {
+            note('Chưa vào được Tháp (' + (etRes.reason || 'busy') + ')');
           }
         } else {
           if (!justSaved && (!ranh() || !ready('mode_tower', 4500))) return;
