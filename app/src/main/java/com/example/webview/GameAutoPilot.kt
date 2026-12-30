@@ -122,6 +122,16 @@ data class AutoConfig(
     val evChristmasEscort: Boolean = false,
     val evChristmasBoss: Boolean = false,
     val evChristmasTree: Boolean = false,
+    val evGhHarvestEnabled: Boolean = false,
+    val evGhHarvestMode: String = "free",
+    val evGhFreeWaitFull: Boolean = false,
+    val evGhKnbTiers: List<Int> = emptyList(),
+    val evGhKnbShard: String = "",
+    val evGhKnbFallbackFree: Boolean = true,
+    val evGhAutoTasks: Boolean = false,
+    val evGhAutoUpgrade: Boolean = false,
+    val evGhUpgradeUseRare: Boolean = false,
+    val evGhGateUnlocked: Boolean = false,
     val autoRewards: Boolean = false,
     val doAssassinBoat: Boolean = true,
     val worldBossHk: Boolean = true,
@@ -189,6 +199,16 @@ data class AutoConfig(
         o.put("evChristmasEscort", evChristmasEscort)
         o.put("evChristmasBoss", evChristmasBoss)
         o.put("evChristmasTree", evChristmasTree)
+        o.put("evGhHarvestEnabled", evGhHarvestEnabled)
+        o.put("evGhHarvestMode", if (evGhHarvestMode == "knb") "knb" else "free")
+        o.put("evGhFreeWaitFull", evGhFreeWaitFull)
+        o.put("evGhKnbTiers", org.json.JSONArray(evGhKnbTiers))
+        o.put("evGhKnbShard", evGhKnbShard)
+        o.put("evGhKnbFallbackFree", evGhKnbFallbackFree)
+        o.put("evGhAutoTasks", evGhAutoTasks)
+        o.put("evGhAutoUpgrade", evGhAutoUpgrade)
+        o.put("evGhUpgradeUseRare", evGhUpgradeUseRare)
+        o.put("evGhGateUnlocked", evGhGateUnlocked)
         o.put("autoRewards", autoRewards)
         o.put("doAssassinBoat", doAssassinBoat)
         o.put("worldBossHk", worldBossHk)
@@ -710,6 +730,19 @@ data class AutoConfig(
                 evChristmasEscort = o.optBoolean("evChristmasEscort", DEF.evChristmasEscort),
                 evChristmasBoss = o.optBoolean("evChristmasBoss", DEF.evChristmasBoss),
                 evChristmasTree = o.optBoolean("evChristmasTree", DEF.evChristmasTree),
+                evGhHarvestEnabled = o.optBoolean("evGhHarvestEnabled", DEF.evGhHarvestEnabled),
+                evGhHarvestMode = if (o.optString("evGhHarvestMode", DEF.evGhHarvestMode) == "knb") "knb" else "free",
+                evGhFreeWaitFull = o.optBoolean("evGhFreeWaitFull", DEF.evGhFreeWaitFull),
+                evGhKnbTiers = run {
+                    val arr = o.optJSONArray("evGhKnbTiers")
+                    if (arr != null) (0 until arr.length()).mapNotNull { idx -> arr.optInt(idx, 0).takeIf { it > 0 } }.distinct() else DEF.evGhKnbTiers
+                },
+                evGhKnbShard = o.optString("evGhKnbShard", DEF.evGhKnbShard).trim(),
+                evGhKnbFallbackFree = o.optBoolean("evGhKnbFallbackFree", DEF.evGhKnbFallbackFree),
+                evGhAutoTasks = o.optBoolean("evGhAutoTasks", DEF.evGhAutoTasks),
+                evGhAutoUpgrade = o.optBoolean("evGhAutoUpgrade", DEF.evGhAutoUpgrade),
+                evGhUpgradeUseRare = o.optBoolean("evGhUpgradeUseRare", DEF.evGhUpgradeUseRare),
+                evGhGateUnlocked = o.optBoolean("evGhGateUnlocked", DEF.evGhGateUnlocked),
                 autoRewards = o.optBoolean("autoRewards", DEF.autoRewards),
                 doAssassinBoat = o.optBoolean("doAssassinBoat", DEF.doAssassinBoat),
                 worldBossHk = o.optBoolean("worldBossHk", DEF.worldBossHk),
@@ -1309,6 +1342,8 @@ class GameAutoPilot(
     ttlMua: false, tt2: true, tt2Mua: false, pb: true, afterDailyEnabled: false, afterDailyFarm: false, farmMap: '', tbk: false, thap: false, thapAfterMode: 'NORMAL', thapNeDon: false, thapNeDonStyle: 'AUTO', thapMainSkill: '', qht: false, qhtMua: false,
     targetPriority: 'near', antiLagCorner: true, antiLagDelaySec: 12, ttlBuyQty: 1, tt2BuyQty: 1, qhtBuyQty: 1,
     evChristmasCheckIn: false, evChristmasEscort: false, evChristmasBoss: false, evChristmasTree: false,
+    evGhHarvestEnabled: false, evGhHarvestMode: 'free', evGhFreeWaitFull: false, evGhKnbTiers: [], evGhKnbShard: '',
+    evGhKnbFallbackFree: true, evGhAutoTasks: false, evGhAutoUpgrade: false, evGhUpgradeUseRare: false, evGhGateUnlocked: false,
     autoRewards: false, doAssassinBoat: true, worldBossHk: true, doFieldGoldBoss: true,
     autoCloseIdleSec: 0, towerDailyLimit: 500, towerAfterLimitMode: 'farm', autoTowerEase: false, towerAntiStuck: false, towerStuckCooldownMin: 10,
     sellSharedGoldSets: [],
@@ -8474,6 +8509,17 @@ class GameAutoPilot(
       }
       return false;
     }
+    // 0-EV. Khóa tạm thời ngày 01/01/2027 chờ 8h Gieo cây (chỉ khóa 1 lần đầu trong đợt EV)
+    if (isEvSeedGateActive()) {
+      if (mode !== 'farm' && !I.tower && !I.dg && !I.sat) {
+        if (now - (A.lastModeSwitchAt || 0) > 4000) {
+          A.lastModeSwitchAt = now;
+          await switchMode('farm');
+        }
+      }
+      note('⏳ Đợi 8h, sau khi bạn Gieo cây, các chức năng sẽ mở lại, để các bạn không bỏ lỡ nhiệm vụ EV');
+      return;
+    }
     // 2c. Boss Hoang Kim The Gioi (12:00 & 22:00 GMT+7 + lich dong may chu)
     if (await handleWorldBossHk(mode, I.dead, false, switchMode)) return;
 
@@ -11405,7 +11451,56 @@ class GameAutoPilot(
     return clamped + jitter;
   }
 
+  var EV_GH_CUTOVER_MS = 1798736400000;
+  var EV_GH_OPEN_MS = 1798765200000;
+  var EV_GH_GATE_END_MS = 1798822800000;
+
+  function getEvNowMs() {
+    return Date.now() + (Number(A.ghServerOffsetMs) || 0);
+  }
+
+  function isGoldenHarvestActive() {
+    return getEvNowMs() >= EV_GH_CUTOVER_MS;
+  }
+
+  function getGhGateKey() {
+    var cid = String((typeof window !== 'undefined' && window.localGameAuth && window.localGameAuth.user && window.localGameAuth.user.id) || 'default');
+    return 'vlm_gh_gate_done_20270101:' + cid;
+  }
+
+  function readGhGateDone() {
+    if (A.ghGateDoneLocal || A.ghHasTree) return true;
+    try { return localStorage.getItem(getGhGateKey()) === '1'; } catch (e) { return false; }
+  }
+
+  function markGhGateDone() {
+    A.ghGateDoneLocal = true;
+    try { localStorage.setItem(getGhGateKey(), '1'); } catch (e) {}
+  }
+
+  function isEvSeedGateActive() {
+    var nowMs = getEvNowMs();
+    if (nowMs < EV_GH_CUTOVER_MS || nowMs >= EV_GH_GATE_END_MS) return false;
+    if (A.cfg && A.cfg.evGhGateUnlocked) {
+      markGhGateDone();
+      return false;
+    }
+    return !readGhGateDone();
+  }
+
+  function computeGhRipe(s, nowMs) {
+    if (!s || !s.tree || !s.rules) return { cycles: 0, next: 0, maxCycles: 4 };
+    var endsAt = Number(s.endsAt) || 0;
+    var until = endsAt > 0 ? Math.min(nowMs, endsAt) : nowMs;
+    var next = Number(s.tree.nextHarvestAt) || 0;
+    var cycle = Math.max(1, Number(s.rules.cycleMs) || (6 * 3600000));
+    var maxCycles = Math.max(1, Number(s.rules.maxPendingCycles) || 4);
+    var due = until < next ? 0 : 1 + Math.floor((until - next) / cycle);
+    return { cycles: Math.min(due, maxCycles), next: next + due * cycle, maxCycles: maxCycles };
+  }
+
   async function checkChristmasEvent() {
+    if (isGoldenHarvestActive()) return;
     var cfg = A.cfg;
     if (!(cfg.evChristmasCheckIn || cfg.evChristmasEscort || cfg.evChristmasBoss || cfg.evChristmasTree)) return;
     if (window.__vlmManualPauseUntil && Date.now() < window.__vlmManualPauseUntil) return;
@@ -11543,6 +11638,159 @@ class GameAutoPilot(
     }
   }
 
+  async function checkGoldenHarvestEvent() {
+    if (!isGoldenHarvestActive()) return;
+    var cfg = A.cfg;
+    if (window.__vlmManualPauseUntil && Date.now() < window.__vlmManualPauseUntil) return;
+    if (A.ghBusy || A.txBusy || Date.now() < (A.txCooldownUntil || 0) ||
+        window.__vlmExitingGame || !isV622InGame() || isGameTxBusy()) return;
+    var liveGh = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
+      ? window.__VLM_GAME_STATE__.getLive()
+      : null;
+    if (liveGh && liveGh.inWb) return;
+    var nowWall = Date.now();
+    if (nowWall < (A.ghNextCheckAt || 0)) return;
+    var bridge = window.__VLM_GOLDEN_HARVEST__;
+    if (!bridge || typeof bridge.fetchState !== 'function') return;
+    var ctx = bridge.getContext();
+    if (!ctx.ok || ctx.panelOpen) {
+      A.ghNextCheckAt = nowWall + 15000;
+      return;
+    }
+    A.ghBusy = true;
+    A.txBusy = true;
+    try {
+      var res = await bridge.fetchState();
+      if (!res || !res.ok || !res.state) {
+        A.ghNextCheckAt = Date.now() + 60000;
+        return;
+      }
+      var s = res.state;
+      if (Number.isSafeInteger(s.serverNow)) A.ghServerOffsetMs = s.serverNow - Date.now();
+      var evNow = getEvNowMs();
+      var phase = (!s || ['scheduled', 'active', 'harvest'].indexOf(s.phase) < 0)
+        ? ((s && s.phase) || 'draft')
+        : (evNow < s.startedAt ? 'scheduled' : evNow < s.endsAt ? 'active' : evNow < s.harvestUntil ? 'harvest' : 'closed');
+      if (s.tree) {
+        A.ghHasTree = true;
+        markGhGateDone();
+      }
+      var ripeInfo = computeGhRipe(s, evNow);
+      var specials = (s.rules && Array.isArray(s.rules.specials)) ? s.rules.specials : [];
+      var usedToday = (s.special && Array.isArray(s.special.usedToday) && evNow < (Number(s.nextDayAt) || 0)) ? s.special.usedToday : [];
+      var choicesShards = (s.choices && Array.isArray(s.choices.shards)) ? s.choices.shards.map(function (x) { return String((x && x.name) || ''); }).filter(Boolean) : [];
+      A.ghNextCheckAt = Date.now() + ((isEvSeedGateActive() && evNow >= EV_GH_OPEN_MS) ? 30000 : 60000);
+      if (!s.tree || (phase !== 'active' && phase !== 'harvest')) return;
+
+      var knbNow = Math.max(0, Number(res.knb) || 0);
+      var tickedTiers = Array.isArray(cfg.evGhKnbTiers)
+        ? cfg.evGhKnbTiers.map(function (x) { return Number(x) || 0; }).filter(function (x) { return x > 0; }).sort(function (a, b) { return b - a; })
+        : [];
+      var shardChoice = String(cfg.evGhKnbShard || '').trim();
+      var validShard = Boolean(shardChoice && (choicesShards.length === 0 || choicesShards.indexOf(shardChoice) >= 0));
+      var unusedTickedTiers = tickedTiers.filter(function (kim) { return usedToday.indexOf(kim) < 0 && specials.some(function (t) { return Number(t.kim) === kim; }); });
+      var waitingForTopKnbTier = Boolean(
+        cfg.evGhHarvestEnabled && cfg.evGhHarvestMode === 'knb' && phase === 'active' &&
+        unusedTickedTiers.length > 0 && validShard && knbNow >= unusedTickedTiers[0] && ripeInfo.cycles < ripeInfo.maxCycles
+      );
+
+      if (cfg.evGhHarvestEnabled && ripeInfo.cycles > 0) {
+        if (cfg.evGhHarvestMode === 'knb') {
+          var pickedSpecial = false;
+          if (unusedTickedTiers.length > 0 && validShard) {
+            var topUnusedKim = unusedTickedTiers[0];
+            for (var ki = 0; ki < unusedTickedTiers.length; ki++) {
+              var kim = unusedTickedTiers[ki];
+              if (knbNow < kim) continue;
+              if (kim === topUnusedKim && phase === 'active' && ripeInfo.cycles < ripeInfo.maxCycles) continue;
+              if (ctx.rewardBusy) break;
+              var spRes = await bridge.runSynced('special', { kim: kim, shard: shardChoice }, s.seasonId);
+              if (spRes && spRes.ok) {
+                if (spRes.state) s = spRes.state;
+                note('EV Hái Quả: Thu hoạch ' + kim.toLocaleString('vi-VN') + ' KNB (' + shardChoice + ')');
+                A.ghNextCheckAt = Date.now() + 4000;
+                pickedSpecial = true;
+                return;
+              }
+            }
+          }
+          var isFull = ripeInfo.cycles >= ripeInfo.maxCycles;
+          var allUsed = tickedTiers.length > 0 && unusedTickedTiers.length === 0;
+          if (!pickedSpecial && cfg.evGhKnbFallbackFree !== false && (allUsed || (isFull && (!validShard || knbNow < (unusedTickedTiers[unusedTickedTiers.length - 1] || Infinity))))) {
+            var hr = await bridge.runAction('harvest', {}, s.seasonId);
+            if (hr && hr.ok) {
+              note('EV Hái Quả: Hái thường ' + ripeInfo.cycles + ' đợt');
+              A.ghNextCheckAt = Date.now() + 4000;
+              return;
+            }
+          }
+        } else {
+          var needWait = Boolean(cfg.evGhFreeWaitFull && phase === 'active' && ripeInfo.cycles < ripeInfo.maxCycles);
+          if (!needWait) {
+            var hr2 = await bridge.runAction('harvest', {}, s.seasonId);
+            if (hr2 && hr2.ok) {
+              note('EV Hái Quả: Hái thường ' + ripeInfo.cycles + ' đợt');
+              A.ghNextCheckAt = Date.now() + 4000;
+              return;
+            }
+          }
+        }
+      }
+
+      if (cfg.evGhAutoTasks && phase === 'active' && !ctx.rewardBusy &&
+          (Number(s.tasksClaimed) || 0) < (Number(s.rules && s.rules.tasksPerDay) || 0) &&
+          (nowWall - (A.ghLastTaskScanAt || 0) >= 5 * 60000)) {
+        A.ghLastTaskScanAt = nowWall;
+        if (!A.ghTaskCooldown) A.ghTaskCooldown = {};
+        var tasks = Array.isArray(s.tasks) ? s.tasks : [];
+        var isNewDay = evNow >= (Number(s.nextDayAt) || 0);
+        for (var ti = 0; ti < tasks.length; ti++) {
+          var t = tasks[ti];
+          if (!t || (!isNewDay && t.claimed)) continue;
+          var tk = String(t.key || '');
+          if (!tk || (nowWall - (A.ghTaskCooldown[tk] || 0) < 5 * 60000)) continue;
+          A.ghTaskCooldown[tk] = nowWall;
+          var tr = await bridge.runSynced('task', { task: tk }, s.seasonId);
+          if (tr && tr.ok) {
+            note('EV Hái Quả: Nhận NV ' + (t.name || tk));
+            if (tr.state) s = tr.state;
+            await sleep(350);
+          }
+        }
+      }
+
+      if (cfg.evGhAutoUpgrade && phase === 'active' && s.rules && s.rules.levels && s.tree.level < s.rules.levels.length) {
+        var curLvlObj = s.rules.levels[s.tree.level - 1];
+        var cost = curLvlObj && curLvlObj.cost;
+        var fr = s.tree.fruits || {};
+        if (cost && (Number(s.tree.stones) || 0) >= (Number(cost.stones) || 0) && (Number(fr.jade) || 0) >= (Number(cost.jade) || 0)) {
+          var needGolden = Number(cost.golden) || 0;
+          var haveGolden = Number(fr.golden) || 0;
+          var rareSum = (Number(fr.purple) || 0) + (Number(fr.dragon) || 0);
+          var enoughGolden = cfg.evGhUpgradeUseRare ? (haveGolden + rareSum >= needGolden) : (haveGolden >= needGolden);
+          if (enoughGolden) {
+            var curRipe = computeGhRipe(s, getEvNowMs());
+            if (curRipe.cycles > 0) {
+              if (waitingForTopKnbTier) return;
+              var hr3 = await bridge.runAction('harvest', {}, s.seasonId);
+              if (!hr3 || !hr3.ok) return;
+            }
+            var ur = await bridge.runAction('upgrade', { fromLevel: s.tree.level }, s.seasonId);
+            if (ur && ur.ok) {
+              note('EV Hái Quả: Cây lên cấp ' + ((ur.result && ur.result.level) || (s.tree.level + 1)));
+              A.ghNextCheckAt = Date.now() + 4000;
+            }
+          }
+        }
+      }
+    } catch (eGh) {
+    } finally {
+      A.ghBusy = false;
+      A.txBusy = false;
+      A.txCooldownUntil = Date.now() + 2500;
+    }
+  }
+
   async function checkRewardsAuto() {
     if (!A.cfg.autoRewards || A.rewardsBusy || A.txBusy || Date.now() < (A.txCooldownUntil || 0) ||
         window.__vlmExitingGame || !isV622InGame() || isGameTxBusy()) return;
@@ -11622,6 +11870,7 @@ class GameAutoPilot(
     A.assistRunning = true;
     try {
       await checkChristmasEvent().catch(function () {});
+      await checkGoldenHarvestEvent().catch(function () {});
       await checkRewardsAuto().catch(function () {});
       if (isV622InGame()) {
         try {

@@ -188,8 +188,16 @@ fun ControlSheet(
                 val shardMap = linkedMapOf<String, Pair<String, Long>>()
                 var spentTotal = 0L; var earnedTotal = 0L; var shardTotal = 0L
                 var towerToday = 0L; var towerLimit = 500L; var towerBest = 0L
+                var vaFree = 0L; var vaFreeLimit = 0L; var vaPaid = 0L; var vaPaidLimit = 0L; var vaRunsCnt = 0
                 val bossRows = mutableListOf<String>()
                 for (r in picked) {
+                    r.optJSONObject("vaRuns")?.let { vr ->
+                        vaFree += vr.optLong("free", 0L)
+                        vaFreeLimit += vr.optLong("freeLimit", 0L)
+                        vaPaid += vr.optLong("paid", 0L)
+                        vaPaidLimit += vr.optLong("paidLimit", 0L)
+                        vaRunsCnt++
+                    }
                     r.optJSONObject("knbSpent")?.let { sp ->
                         spentTotal += sp.optLong("total", 0L)
                         sp.optJSONArray("items")?.let { arr -> for (i in 0 until arr.length()) { val it = arr.optJSONObject(i) ?: continue; val k = it.optString("source", "Khác"); spentMap[k] = (spentMap[k] ?: 0L) + it.optLong("amount", 0L) } }
@@ -224,11 +232,13 @@ fun ControlSheet(
                 val earnedBd = if (earnedMap.isEmpty()) "không có" else earnedMap.entries.sortedByDescending { it.value }.take(5).joinToString(" · ") { "${it.key}: ${it.value}" }
                 val shardTxt = if (shardMap.isEmpty()) "chưa có" else shardMap.values.sortedByDescending { it.second }.joinToString(", ") { (lbl, c) -> if (c > 1L) "${lbl} ×$c" else lbl }
                 val towerTxt = if (filterCurrentTabOnly) "$towerToday/$towerLimit (Kỷ lục: $towerBest)" else "+$towerToday tầng (${picked.size} tab) · Kỷ lục: $towerBest"
+                val vaRunsTxt = if (vaRunsCnt > 0) "Free $vaFree/$vaFreeLimit · KNB $vaPaid/$vaPaidLimit" else "chưa có dữ liệu"
                 val bossTxt = if (bossRows.isEmpty()) "12h: -; 22h: -" else bossRows.joinToString(" | ")
                 listOf(
                     "💸 KNB sử dụng: $spentTotal ($spentBd)",
                     "💰 KNB kiếm được: $earnedTotal ($earnedBd)",
                     "🗼 Leo Tháp / kỷ lục: $towerTxt",
+                    "⛩️ Vượt Ải hôm nay: $vaRunsTxt",
                     "🧩 Mảnh HKMP: $shardTotal mảnh — $shardTxt",
                     "🐉 Boss HK: $bossTxt"
                 )
