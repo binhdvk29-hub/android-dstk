@@ -188,7 +188,7 @@ class AutoPilotAndOptTest {
         assertTrue(script.contains("switchMode"))
         assertTrue(script.contains("prevKey"))
         assertTrue(script.contains("var VER = '${GameAutoPilot.SCRIPT_VER}';"))
-        assertEquals("vlmauto-127", GameAutoPilot.SCRIPT_VER)
+        assertEquals("vlmauto-129", GameAutoPilot.SCRIPT_VER)
         assertTrue(script.contains("orbitTick"))
         assertTrue(script.contains("isInTowerNow"))
         assertTrue(script.contains("isOrbitEligible"))
@@ -387,5 +387,18 @@ class AutoPilotAndOptTest {
         assertTrue(src.contains("var filterCurrentTabOnly by remember { mutableStateOf(true) }"))
         assertTrue(src.contains("👤 Chỉ acc này (\$curCharName)"))
         assertTrue(src.contains("📊 Thống kê ngày · Chỉ acc: \$curCharName"))
+    }
+
+    @Test
+    fun goldBossDonePersistenceAndTowerEntry() {
+        val injSrc = java.io.File("src/main/java/com/example/webview/GameScriptInjector.kt").readText(Charsets.UTF_8)
+        assertTrue(injSrc.contains("vlm_gb_done_v1:"))
+        assertTrue(injSrc.contains("if (!out.done && info.boss && info.alive !== false)"))
+        assertTrue(injSrc.contains("if (outcome && outcome.goldBoss)"))
+        assertTrue(injSrc.contains("đủ\\s*(\\d+)\\s*\\/\\s*(\\d+)"))
+
+        val apSrc = java.io.File("src/main/java/com/example/webview/GameAutoPilot.kt").readText(Charsets.UTF_8)
+        assertTrue(apSrc.contains("if (inTowerRightNow) {"))
+        assertFalse(apSrc.contains("if (inTowerRightNow || domModeTower === 'tower') {"))
     }
 }

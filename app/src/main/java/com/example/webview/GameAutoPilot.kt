@@ -8861,7 +8861,7 @@ class GameAutoPilot(
       if (I.dead || I.sat || I.dg) return;
       if (!justSaved && isUserControlling(3500)) return;
       var domModeTower = readDomModeFallback();
-      if (inTowerRightNow || domModeTower === 'tower') {
+      if (inTowerRightNow) {
         ensureGameAutoOn(false);
         logTowerCombatProfileOnce();
       } else {
