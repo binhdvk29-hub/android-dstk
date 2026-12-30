@@ -64,11 +64,19 @@ jobs:
             gradle assembleRelease --no-daemon
           fi
 
+      - name: Read app version
+        id: ver
+        run: |
+          APP_VER=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*else\s*"([^"]+)".*/\1/; s/.*versionName\s*=\s*"([^"]+)".*/\1/' | tr -d '\r\n ')
+          test -n "$APP_VER"
+          echo "tag=v${APP_VER}" >> "$GITHUB_OUTPUT"
+          echo "title=Vo Lam Idle v${APP_VER}" >> "$GITHUB_OUTPUT"
+
       - name: Publish Release APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.56
-          name: "Vo Lam Idle v1.0.56"
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: ${{ steps.ver.outputs.title }}
           files: "**/app/build/outputs/apk/release/*.apk"
           make_latest: true
         env:
