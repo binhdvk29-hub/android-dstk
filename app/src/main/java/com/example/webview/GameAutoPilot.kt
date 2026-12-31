@@ -9385,6 +9385,21 @@ class GameAutoPilot(
               A.txCooldownUntil = 0;
               try { A.rewardsNextAt = 0; A.rewardsNeedsTown = false; await checkRewardsAuto(); } catch (eRwA) {}
             }
+            if (A.cfg.evDongSonEnabled && typeof gaTown.openDongSonBox === 'function') {
+              var dsCountA = 0;
+              for (var dsTryA = 0; dsTryA < 8; dsTryA++) {
+                var lvDsA = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
+                  ? window.__VLM_GAME_STATE__.getLive() : null;
+                if (!wantDongSonOpen(lvDsA, A.cfg)) break;
+                await waitTxIdle(3500);
+                A.txCooldownUntil = 0;
+                var dsResA = await runWithTxLock(function () { return gaTown.openDongSonBox(Number(lvDsA.dongSonOpened) || 0).catch(function () { return null; }); }, 4000);
+                if (!dsResA || !dsResA.ok) break;
+                dsCountA++;
+                await sleep(250);
+              }
+              if (dsCountA > 0) trip.notes.push('mở ' + dsCountA + ' Hộp Đông Sơn');
+            }
           } finally {
             trip.runningSteps = false;
           }
@@ -9433,8 +9448,9 @@ class GameAutoPilot(
           var wSg = sgGrps.length > 0 && typeof gaTown.hasSellableSharedGold === 'function' && gaTown.hasSellableSharedGold(sgGrps, keepGoldSetIds);
           var wGf = Boolean(liveWb && liveWb.qua && ((A.cfg.qua && (liveWb.qua.login > 0 || liveWb.qua.lvms > 0)) || (A.cfg.pd && liveWb.qua.chest > 0)));
           var wRw = Boolean(A.cfg.autoRewards && A.rewardsNeedsTown);
-          if (wEx || wSg || wGf || wRw) {
-            startTripA(wEx ? 'Đổi bộ HKC' : (wSg ? 'Bán HKC thừa' : (wGf ? 'Nhận quà ngày' : 'Mở thưởng')), false);
+          var wDs = wantDongSonOpen(liveWb, A.cfg);
+          if (wEx || wSg || wGf || wRw || wDs) {
+            startTripA(wEx ? 'Đổi bộ HKC' : (wSg ? 'Bán HKC thừa' : (wDs ? 'Mở Hộp Đông Sơn' : (wGf ? 'Nhận quà ngày' : 'Mở thưởng'))), false);
             return;
           }
           if (!A.lastTownPendTripAt) A.lastTownPendTripAt = Date.now();
@@ -11529,6 +11545,16 @@ class GameAutoPilot(
     return { cycles: Math.min(due, maxCycles), next: next + due * cycle, maxCycles: maxCycles };
   }
 
+  function wantDongSonOpen(lv, cfg) {
+    if (!lv || !cfg || !cfg.evDongSonEnabled) return false;
+    var maxBoxes = Math.max(1, Math.min(8, Number(cfg.evDongSonMaxBoxes) || 8));
+    var opened = Number(lv.dongSonOpened) || 0;
+    var total = Number(lv.dongSonTotal) || 8;
+    var cost = Number(lv.dongSonNextCost) || 0;
+    var tokens = Number(lv.tokens) || 0;
+    return opened < Math.min(maxBoxes, total) && cost > 0 && tokens >= cost;
+  }
+
   async function checkDongSonEvent() {
     var cfg = A.cfg;
     if (!cfg || !cfg.evDongSonEnabled) return;
@@ -11541,14 +11567,13 @@ class GameAutoPilot(
       ? window.__VLM_GAME_STATE__.getLive()
       : null;
     if (!lv || lv.inWb) return;
-    var maxBoxes = Math.max(1, Math.min(8, Number(cfg.evDongSonMaxBoxes) || 8));
-    var opened = Number(lv.dongSonOpened) || 0;
-    var total = Number(lv.dongSonTotal) || 8;
-    var cost = Number(lv.dongSonNextCost) || 0;
-    var tokens = Number(lv.tokens) || 0;
-    if (opened >= Math.min(maxBoxes, total) || cost <= 0 || tokens < cost) return;
     var act = window.__VLM_GAME_ACTIONS__;
+    if (act && typeof act.isTownOnlyActive === 'function' && act.isTownOnlyActive() &&
+        typeof act.isTownReady === 'function' && !act.isTownReady()) return;
+    if (!wantDongSonOpen(lv, cfg)) return;
     if (!act || typeof act.openDongSonBox !== 'function') return;
+    var opened = Number(lv.dongSonOpened) || 0;
+    var cost = Number(lv.dongSonNextCost) || 0;
     A.dongSonNextCheckAt = nowWall + 15000;
     try {
       var res = await runWithTxLock(function () { return act.openDongSonBox(opened).catch(function () { return null; }); }, 4000);
