@@ -118,10 +118,8 @@ data class AutoConfig(
     val ttlBuyQty: Int = 1,
     val tt2BuyQty: Int = 1,
     val qhtBuyQty: Int = 1,
-    val evChristmasCheckIn: Boolean = false,
-    val evChristmasEscort: Boolean = false,
-    val evChristmasBoss: Boolean = false,
-    val evChristmasTree: Boolean = false,
+    val evDongSonEnabled: Boolean = false,
+    val evDongSonMaxBoxes: Int = 8,
     val evGhHarvestEnabled: Boolean = false,
     val evGhHarvestMode: String = "free",
     val evGhFreeWaitFull: Boolean = false,
@@ -134,6 +132,7 @@ data class AutoConfig(
     val evGhGateUnlocked: Boolean = false,
     val autoRewards: Boolean = false,
     val doAssassinBoat: Boolean = true,
+    val satDailyLimit: Int = 20,
     val worldBossHk: Boolean = true,
     val doFieldGoldBoss: Boolean = true,
     val autoCloseIdleSec: Int = 0,
@@ -195,10 +194,8 @@ data class AutoConfig(
         o.put("ttlBuyQty", clampBuyQty(ttlBuyQty))
         o.put("tt2BuyQty", clampBuyQty(tt2BuyQty))
         o.put("qhtBuyQty", clampBuyQty(qhtBuyQty))
-        o.put("evChristmasCheckIn", evChristmasCheckIn)
-        o.put("evChristmasEscort", evChristmasEscort)
-        o.put("evChristmasBoss", evChristmasBoss)
-        o.put("evChristmasTree", evChristmasTree)
+        o.put("evDongSonEnabled", evDongSonEnabled)
+        o.put("evDongSonMaxBoxes", evDongSonMaxBoxes.coerceIn(1, 8))
         o.put("evGhHarvestEnabled", evGhHarvestEnabled)
         o.put("evGhHarvestMode", if (evGhHarvestMode == "knb") "knb" else "free")
         o.put("evGhFreeWaitFull", evGhFreeWaitFull)
@@ -211,6 +208,7 @@ data class AutoConfig(
         o.put("evGhGateUnlocked", evGhGateUnlocked)
         o.put("autoRewards", autoRewards)
         o.put("doAssassinBoat", doAssassinBoat)
+        o.put("satDailyLimit", if (satDailyLimit == 40) 40 else 20)
         o.put("worldBossHk", worldBossHk)
         o.put("doFieldGoldBoss", doFieldGoldBoss)
         o.put("autoCloseIdleSec", clampAutoCloseIdleSec(autoCloseIdleSec))
@@ -342,6 +340,8 @@ data class AutoConfig(
             "thien_hoang" to "Thiên Hoàng (30K)",
             "dinh_quoc" to "Định Quốc (30K)",
             "dong_sat" to "Động Sát (35K)",
+            "hiep_cot" to "Hiệp Cốt (40K)",
+            "nhu_tinh" to "Nhu Tình (40K)",
             "an_bang" to "An Bang (50K)"
         )
 
@@ -726,10 +726,8 @@ data class AutoConfig(
                 ttlBuyQty = clampBuyQty(o.optInt("ttlBuyQty", DEF.ttlBuyQty)),
                 tt2BuyQty = clampBuyQty(o.optInt("tt2BuyQty", DEF.tt2BuyQty)),
                 qhtBuyQty = clampBuyQty(o.optInt("qhtBuyQty", DEF.qhtBuyQty)),
-                evChristmasCheckIn = o.optBoolean("evChristmasCheckIn", DEF.evChristmasCheckIn),
-                evChristmasEscort = o.optBoolean("evChristmasEscort", DEF.evChristmasEscort),
-                evChristmasBoss = o.optBoolean("evChristmasBoss", DEF.evChristmasBoss),
-                evChristmasTree = o.optBoolean("evChristmasTree", DEF.evChristmasTree),
+                evDongSonEnabled = o.optBoolean("evDongSonEnabled", DEF.evDongSonEnabled),
+                evDongSonMaxBoxes = o.optInt("evDongSonMaxBoxes", DEF.evDongSonMaxBoxes).coerceIn(1, 8),
                 evGhHarvestEnabled = o.optBoolean("evGhHarvestEnabled", DEF.evGhHarvestEnabled),
                 evGhHarvestMode = if (o.optString("evGhHarvestMode", DEF.evGhHarvestMode) == "knb") "knb" else "free",
                 evGhFreeWaitFull = o.optBoolean("evGhFreeWaitFull", DEF.evGhFreeWaitFull),
@@ -745,6 +743,7 @@ data class AutoConfig(
                 evGhGateUnlocked = o.optBoolean("evGhGateUnlocked", DEF.evGhGateUnlocked),
                 autoRewards = o.optBoolean("autoRewards", DEF.autoRewards),
                 doAssassinBoat = o.optBoolean("doAssassinBoat", DEF.doAssassinBoat),
+                satDailyLimit = if (o.optInt("satDailyLimit", DEF.satDailyLimit) == 40) 40 else 20,
                 worldBossHk = o.optBoolean("worldBossHk", DEF.worldBossHk),
                 doFieldGoldBoss = o.optBoolean("doFieldGoldBoss", DEF.doFieldGoldBoss),
                 autoCloseIdleSec = clampAutoCloseIdleSec(o.optInt("autoCloseIdleSec", DEF.autoCloseIdleSec)),
@@ -1341,10 +1340,10 @@ class GameAutoPilot(
     knbMua: 0, knbGiu: 0, qua: true, evHb: false, evDhb: false, khan: true, ttl: true,
     ttlMua: false, tt2: true, tt2Mua: false, pb: true, afterDailyEnabled: false, afterDailyFarm: false, farmMap: '', tbk: false, thap: false, thapAfterMode: 'NORMAL', thapNeDon: false, thapNeDonStyle: 'AUTO', thapMainSkill: '', qht: false, qhtMua: false,
     targetPriority: 'near', antiLagCorner: true, antiLagDelaySec: 12, ttlBuyQty: 1, tt2BuyQty: 1, qhtBuyQty: 1,
-    evChristmasCheckIn: false, evChristmasEscort: false, evChristmasBoss: false, evChristmasTree: false,
+    evDongSonEnabled: false, evDongSonMaxBoxes: 8,
     evGhHarvestEnabled: false, evGhHarvestMode: 'free', evGhFreeWaitFull: false, evGhKnbTiers: [], evGhKnbShard: '',
     evGhKnbFallbackFree: true, evGhAutoTasks: false, evGhAutoUpgrade: false, evGhUpgradeUseRare: false, evGhGateUnlocked: false,
-    autoRewards: false, doAssassinBoat: true, worldBossHk: true, doFieldGoldBoss: true,
+    autoRewards: false, doAssassinBoat: true, satDailyLimit: 20, worldBossHk: true, doFieldGoldBoss: true,
     autoCloseIdleSec: 0, towerDailyLimit: 500, towerAfterLimitMode: 'farm', autoTowerEase: false, towerAntiStuck: false, towerStuckCooldownMin: 10,
     sellSharedGoldSets: [],
     autoExchangeGoldSets: false,
@@ -1724,7 +1723,7 @@ class GameAutoPilot(
     var prevLdtMua = !!A.cfg.ldtMua;
     var prevLdtBuyQty = parseInt(A.cfg.ldtBuyQty, 10) || 0;
     var prevTtl = !!A.cfg.ttl;
-    var prevXmas = !!(A.cfg.evChristmasCheckIn || A.cfg.evChristmasEscort || A.cfg.evChristmasBoss || A.cfg.evChristmasTree);
+    var prevDongSon = !!A.cfg.evDongSonEnabled;
     var prevRewards = !!A.cfg.autoRewards;
     var prevTt2 = !!A.cfg.tt2;
     var prevQht = !!A.cfg.qht;
@@ -1794,10 +1793,10 @@ class GameAutoPilot(
       delete A.cool.pb_probe;
       if (A.cfg.st && !prevSt) dayClear('stx');
       if (A.cfg.dt && !prevDt) delete A.cool.dt_stall_skip;
-      var curXmas = !!(A.cfg.evChristmasCheckIn || A.cfg.evChristmasEscort || A.cfg.evChristmasBoss || A.cfg.evChristmasTree);
-      if (curXmas && !prevXmas) A.christmasNextCheckAt = 0;
+      if (A.cfg.evDongSonEnabled && !prevDongSon) A.dongSonNextCheckAt = 0;
       if (A.cfg.autoRewards && !prevRewards) A.rewardsNextAt = 0;
       A.cfg.doAssassinBoat = A.cfg.doAssassinBoat !== false;
+      A.cfg.satDailyLimit = (Number(c && c.satDailyLimit) === 40) ? 40 : 20;
       var rawThapMode = String(A.cfg.thapAfterMode || '').toUpperCase().trim();
       A.cfg.thapAfterMode = (rawThapMode === 'ORBIT' || rawThapMode === 'CORNER') ? rawThapMode : 'NORMAL';
       A.cfg.thapNeDon = !!A.cfg.thapNeDon;
@@ -8603,7 +8602,9 @@ class GameAutoPilot(
     } else {
       A.stIdleSince = 0;
     }
-    var stCon = (A.cfg.doAssassinBoat !== false) && A.cfg.st && lv >= 20 && (I.lb | 0) > 0 && !stXong() && !stSkipWait && (I.lbOk !== false);
+    var satCap = (Number(A.cfg.satDailyLimit) === 40) ? 40 : 20;
+    var satUnderLimit = (Number(I.satUsed) || 0) < satCap;
+    var stCon = (A.cfg.doAssassinBoat !== false) && A.cfg.st && lv >= 20 && (I.lb | 0) > 0 && !stXong() && !stSkipWait && (I.lbOk !== false) && satUnderLimit;
 
     var onBoatNow = !!(stFresh && A.st.noi === 'thuyen');
     var pldSkipped = !!(A.cool.pld_skip && now < A.cool.pld_skip);
@@ -9253,15 +9254,8 @@ class GameAutoPilot(
       kim_phong: [36], dinh_quoc: [32, 33], thien_hoang: [35], nhu_tinh: [38],
       hiep_cot: [37], an_bang: [34], dong_sat: [30], hong_anh: [40]
     };
+    // Đã bỏ hoàn toàn tự bán HKC lấy Bạc để tránh bán nhầm đồ bộ
     var sgGrps = [];
-    if (Array.isArray(A.cfg.sellSharedGoldSets)) {
-      for (var sgi = 0; sgi < A.cfg.sellSharedGoldSets.length; sgi++) {
-        var sgList = sgMapAll[A.cfg.sellSharedGoldSets[sgi]];
-        if (sgList) {
-          for (var sgj = 0; sgj < sgList.length; sgj++) if (sgGrps.indexOf(sgList[sgj]) < 0) sgGrps.push(sgList[sgj]);
-        }
-      }
-    }
     if (ingame && A.townTrip && A.townTrip.active && gaTown) {
       var trip = A.townTrip;
       var finishTripA = async function (rsTxt) {
@@ -11496,7 +11490,7 @@ class GameAutoPilot(
   }
 
   function isGoldenHarvestActive() {
-    return getEvNowMs() >= EV_GH_CUTOVER_MS;
+    return true;
   }
 
   function getGhGateKey() {
@@ -11533,6 +11527,33 @@ class GameAutoPilot(
     var maxCycles = Math.max(1, Number(s.rules.maxPendingCycles) || 4);
     var due = until < next ? 0 : 1 + Math.floor((until - next) / cycle);
     return { cycles: Math.min(due, maxCycles), next: next + due * cycle, maxCycles: maxCycles };
+  }
+
+  async function checkDongSonEvent() {
+    var cfg = A.cfg;
+    if (!cfg || !cfg.evDongSonEnabled) return;
+    if (window.__vlmManualPauseUntil && Date.now() < window.__vlmManualPauseUntil) return;
+    if (A.txBusy || Date.now() < (A.txCooldownUntil || 0) ||
+        window.__vlmExitingGame || !isV622InGame() || isGameTxBusy()) return;
+    var nowWall = Date.now();
+    if (nowWall < (A.dongSonNextCheckAt || 0)) return;
+    var lv = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
+      ? window.__VLM_GAME_STATE__.getLive()
+      : null;
+    if (!lv || lv.inWb) return;
+    var maxBoxes = Math.max(1, Math.min(8, Number(cfg.evDongSonMaxBoxes) || 8));
+    var opened = Number(lv.dongSonOpened) || 0;
+    var total = Number(lv.dongSonTotal) || 8;
+    var cost = Number(lv.dongSonNextCost) || 0;
+    var tokens = Number(lv.tokens) || 0;
+    if (opened >= Math.min(maxBoxes, total) || cost <= 0 || tokens < cost) return;
+    var act = window.__VLM_GAME_ACTIONS__;
+    if (!act || typeof act.openDongSonBox !== 'function') return;
+    A.dongSonNextCheckAt = nowWall + 15000;
+    try {
+      var res = await runWithTxLock(function () { return act.openDongSonBox(opened).catch(function () { return null; }); }, 4000);
+      if (res && res.ok) note('🪙 Mở Hộp Đông Sơn #' + (opened + 1) + ' (-' + cost + ' xu)');
+    } catch (eDs) {}
   }
 
   async function checkChristmasEvent() {
@@ -11905,7 +11926,7 @@ class GameAutoPilot(
     if (A.assistRunning) return;
     A.assistRunning = true;
     try {
-      await checkChristmasEvent().catch(function () {});
+      await checkDongSonEvent().catch(function () {});
       await checkGoldenHarvestEvent().catch(function () {});
       await checkRewardsAuto().catch(function () {});
       if (isV622InGame()) {
