@@ -648,7 +648,11 @@ class GameTabManager(
                     null
                 )
                 view?.evaluateJavascript(
-                    buildTabZoomScript(tabZoomPercents.getOrElse(tabIndex) { 100 }, isPcModeActive),
+                    buildTabZoomScript(
+                        tabZoomPercents.getOrElse(tabIndex) { 100 },
+                        isPcModeActive,
+                        resolveWebViewWidthDp(view)
+                    ),
                     null
                 )
                 view?.evaluateJavascript(
@@ -1597,7 +1601,10 @@ class GameTabManager(
             val wv = webViews.getOrNull(tabIndex) ?: return@post
             try {
                 if (wv.url != null && wv.url != "about:blank") {
-                    wv.evaluateJavascript(buildTabZoomScript(clamped, isPcModeActive), null)
+                    wv.evaluateJavascript(
+                        buildTabZoomScript(clamped, isPcModeActive, resolveWebViewWidthDp(wv)),
+                        null
+                    )
                 }
                 if (isTabActive.getOrNull(tabIndex) == true) {
                     updateStatus(tabIndex, "🔍 Thu phóng Tab ${tabIndex + 1}: $clamped%")
@@ -1616,7 +1623,11 @@ class GameTabManager(
                 try {
                     if (wv.url != null && wv.url != "about:blank") {
                         wv.evaluateJavascript(
-                            buildTabZoomScript(tabZoomPercents.getOrElse(i) { 100 }, enabled),
+                            buildTabZoomScript(
+                                tabZoomPercents.getOrElse(i) { 100 },
+                                enabled,
+                                resolveWebViewWidthDp(wv)
+                            ),
                             null
                         )
                     }
@@ -1628,7 +1639,19 @@ class GameTabManager(
         }
     }
 
-    private fun buildTabZoomScript(zoomPercent: Int, pcModeFallback: Boolean): String {
+    private fun resolveWebViewWidthDp(wv: WebView?): Int {
+        val dm = context.resources.displayMetrics
+        val density = if (dm.density > 0f) dm.density else 1f
+        val px = wv?.width ?: 0
+        val dp = if (px > 0) (px / density).toInt() else context.resources.configuration.screenWidthDp
+        return dp.coerceIn(320, 1400)
+    }
+
+    private fun buildTabZoomScript(
+        zoomPercent: Int,
+        pcModeFallback: Boolean,
+        baseWidthDp: Int = 372
+    ): String {
         val safeZoom = zoomPercent.coerceIn(30, 150)
         val effectiveZoom = when {
             safeZoom != 100 -> safeZoom
@@ -1636,61 +1659,50 @@ class GameTabManager(
             else -> 100
         }
         val scale = effectiveZoom / 100.0
-        val mobScale = 0.8 * scale
         val scaleStr = String.format(java.util.Locale.US, "%.4f", scale)
-        val invStr = String.format(java.util.Locale.US, "%.4f", 100.0 / scale)
-        val mobScaleStr = String.format(java.util.Locale.US, "%.4f", mobScale)
-        val mobInvStr = String.format(java.util.Locale.US, "%.4f", 100.0 / mobScale)
         val applyFlag = if (effectiveZoom != 100) "true" else "false"
+        val targetWidth = kotlin.math.round(baseWidthDp / scale).toInt().coerceIn(240, 2400)
         return """
-            (function(applyZoom, s, inv, sMob, invMob) {
+            (function(applyZoom, s, targetWidth) {
                 try {
                     var oldPc = document.getElementById('__vlm_pc_mode_css');
                     if (oldPc) oldPc.remove();
                     var id = '__vlm_tab_zoom_css';
                     var el = document.getElementById(id);
+                    var head = document.head || document.documentElement;
+                    var vp = document.querySelector('meta[name="viewport"]');
+                    if (!vp && head) {
+                        vp = document.createElement('meta');
+                        vp.name = 'viewport';
+                        head.appendChild(vp);
+                    }
                     if (applyZoom) {
-                        if (!el) {
+                        if (vp) {
+                            vp.setAttribute('content', 'width=' + targetWidth + ', initial-scale=' + s + ', maximum-scale=' + s + ', user-scalable=no');
+                        }
+                        if (!el && head) {
                             el = document.createElement('style');
                             el.id = id;
-                            (document.head || document.documentElement).appendChild(el);
+                            head.appendChild(el);
                         }
-                        el.textContent =
-                            'html, body { ' +
-                            '  width: 100% !important; height: 100% !important; ' +
-                            '  margin: 0 !important; padding: 0 !important; overflow: hidden !important; ' +
-                            '} ' +
-                            'html body:not(.mob) #app { ' +
-                            '  transform: scale(' + s + ') !important; ' +
-                            '  transform-origin: 0 0 !important; ' +
-                            '  width: ' + inv + 'vw !important; ' +
-                            '  height: ' + inv + 'vh !important; ' +
-                            '  height: ' + inv + 'dvh !important; ' +
-                            '  min-width: ' + inv + 'vw !important; ' +
-                            '  min-height: ' + inv + 'vh !important; ' +
-                            '  max-width: none !important; max-height: none !important; margin: 0 !important; ' +
-                            '} ' +
-                            'html body.mob #app { ' +
-                            '  transform: scale(' + sMob + ') !important; ' +
-                            '  transform-origin: 0 0 !important; ' +
-                            '  width: ' + invMob + 'vw !important; ' +
-                            '  height: ' + invMob + 'vh !important; ' +
-                            '  height: ' + invMob + 'dvh !important; ' +
-                            '  min-width: ' + invMob + 'vw !important; ' +
-                            '  min-height: ' + invMob + 'vh !important; ' +
-                            '  max-width: none !important; max-height: none !important; margin: 0 !important; ' +
-                            '}';
-                    } else if (el) {
-                        el.remove();
+                        if (el) {
+                            el.textContent = 'html, body { width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; }';
+                        }
+                    } else {
+                        if (vp) {
+                            vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+                        }
+                        if (el) el.remove();
                     }
-                    setTimeout(function() {
+                    var kick = function() {
                         try { window.dispatchEvent(new Event('resize')); } catch (e) {}
-                    }, 80);
-                    setTimeout(function() {
-                        try { window.dispatchEvent(new Event('resize')); } catch (e) {}
-                    }, 260);
+                        if (typeof hm === 'function') try { hm(); } catch (e1) {}
+                        if (typeof St === 'function') try { St(); } catch (e2) {}
+                    };
+                    setTimeout(kick, 80);
+                    setTimeout(kick, 260);
                 } catch (e) {}
-            })($applyFlag, '$scaleStr', '$invStr', '$mobScaleStr', '$mobInvStr');
+            })($applyFlag, '$scaleStr', $targetWidth);
         """.trimIndent()
     }
 
