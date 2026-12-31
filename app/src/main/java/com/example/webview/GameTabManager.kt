@@ -522,7 +522,7 @@ class GameTabManager(
             domStorageEnabled = true
             databaseEnabled = true
             useWideViewPort = true
-            loadWithOverviewMode = false
+            loadWithOverviewMode = true
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
@@ -1533,6 +1533,7 @@ class GameTabManager(
             for (i in 0 until tabCount) {
                 val wv = webViews[i] ?: continue
                 try {
+                    wv.setInitialScale(0)
                     if (wv.url != null && wv.url != "about:blank") {
                         wv.evaluateJavascript(script, null)
                     }
@@ -1600,6 +1601,7 @@ class GameTabManager(
         mainHandler.post {
             val wv = webViews.getOrNull(tabIndex) ?: return@post
             try {
+                wv.setInitialScale(0)
                 if (wv.url != null && wv.url != "about:blank") {
                     wv.evaluateJavascript(
                         buildTabZoomScript(clamped, isPcModeActive, resolveWebViewWidthDp(wv)),
@@ -1621,6 +1623,7 @@ class GameTabManager(
             for (i in 0 until tabCount) {
                 val wv = webViews[i] ?: continue
                 try {
+                    wv.setInitialScale(0)
                     if (wv.url != null && wv.url != "about:blank") {
                         wv.evaluateJavascript(
                             buildTabZoomScript(
@@ -1678,7 +1681,7 @@ class GameTabManager(
                     }
                     if (applyZoom) {
                         if (vp) {
-                            vp.setAttribute('content', 'width=' + targetWidth + ', initial-scale=' + s + ', maximum-scale=' + s + ', user-scalable=no');
+                            vp.setAttribute('content', 'width=' + targetWidth + ', initial-scale=' + s + ', minimum-scale=' + s + ', maximum-scale=' + s + ', user-scalable=no');
                         }
                         if (!el && head) {
                             el = document.createElement('style');
@@ -1690,11 +1693,13 @@ class GameTabManager(
                         }
                     } else {
                         if (vp) {
-                            vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+                            vp.setAttribute('content', 'width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no');
                         }
                         if (el) el.remove();
                     }
                     var kick = function() {
+                        try { window.scrollTo(0, 0); } catch (e0) {}
+                        if (typeof vi === 'function') try { vi(); } catch (eV) {}
                         try { window.dispatchEvent(new Event('resize')); } catch (e) {}
                         if (typeof hm === 'function') try { hm(); } catch (e1) {}
                         if (typeof St === 'function') try { St(); } catch (e2) {}
@@ -2123,6 +2128,7 @@ class GameTabManager(
             for (i in 0 until tabCount) {
                 val wv = webViews[i] ?: continue
                 try {
+                    wv.setInitialScale(0)
                     if (wv.url != null && wv.url != "about:blank") {
                         wv.evaluateJavascript(script, null)
                     }
