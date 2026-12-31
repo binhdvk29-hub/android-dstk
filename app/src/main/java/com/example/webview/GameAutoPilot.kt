@@ -8510,11 +8510,35 @@ class GameAutoPilot(
     }
     // 0-EV. Khóa tạm thời ngày 01/01/2027 chờ 8h Gieo cây (chỉ khóa 1 lần đầu trong đợt EV)
     if (isEvSeedGateActive()) {
+      if (I.tower && !I.dead && now - (A.lastModeSwitchAt || 0) > 4000) {
+        A.lastModeSwitchAt = now;
+        try {
+          if (window.__VLM_GAME_ACTIONS__ && typeof window.__VLM_GAME_ACTIONS__.exitTowerForWb === 'function') {
+            window.__VLM_GAME_ACTIONS__.exitTowerForWb();
+          }
+        } catch (eExEv) {}
+        note('⏳ Đợi 8h Gieo cây — đang rút khỏi Tháp về Luyện Công (giữ lượt NV EV 300 tầng)');
+        return;
+      }
       if (mode !== 'farm' && !I.tower && !I.dg && !I.sat) {
         if (now - (A.lastModeSwitchAt || 0) > 4000) {
           A.lastModeSwitchAt = now;
           await switchMode('farm');
         }
+      }
+      var liveGb = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
+        ? window.__VLM_GAME_STATE__.getLive() : null;
+      if (A.cfg.doFieldGoldBoss !== false && liveGb && liveGb.goldBoss && liveGb.goldBoss.active &&
+          !liveGb.town && !liveGb.inTower && !liveGb.inDg && !liveGb.inSat && !liveGb.inVa && !liveGb.inWorldBossArena && !liveGb.dead) {
+        try {
+          if (window.__VLM_GAME_ACTIONS__ && typeof window.__VLM_GAME_ACTIONS__.focusFieldGoldBoss === 'function') {
+            window.__VLM_GAME_ACTIONS__.focusFieldGoldBoss();
+          }
+        } catch (eGbEv) {}
+        ensureGameAutoOn(false);
+        A.antiLagStuckSince = 0;
+        note('👑 Đang hạ Trùm Hoàng Kim (chờ 8h Gieo cây)...');
+        return;
       }
       note('⏳ Đợi 8h, sau khi bạn Gieo cây, các chức năng sẽ mở lại, để các bạn không bỏ lỡ nhiệm vụ EV');
       return;
