@@ -8816,7 +8816,7 @@ class GameAutoPilot(
       towerLockSet(false);
     }
 
-    if (want === 'tower' && A.cfg.autoTowerEase && !A.towerEaseBusy && !I.dead && !I.sat && !I.dg && !isInVaNow() && !inWorldBossNow()) {
+    if ((want === 'tower' || inTowerRightNow) && A.cfg.autoTowerEase && !A.towerEaseBusy && !I.dead && !I.sat && !I.dg && !isInVaNow() && !inWorldBossNow()) {
       var teNow = Date.now();
       var teBridge = window.__VLM_TOWER_EASE__;
       if (teNow >= (A.towerEaseNextAt || 0) && teBridge && typeof teBridge.ready === 'function' && teBridge.ready()) {
@@ -8825,6 +8825,7 @@ class GameAutoPilot(
           var teSt = await teBridge.getStatus(false);
           if (!teSt || !teSt.ok) {
             A.towerEaseNextAt = teNow + 60000;
+            note('⚠️ Không đọc được trạng thái LB Hồi Tháp (' + ((teSt && teSt.reason) || 'không rõ') + '), thử lại sau 60s');
           } else if (teSt.usedToday || teSt.paidSpent) {
             A.towerEaseNextAt = teNow + 10 * 60000;
           } else if (teSt.ease && Number(teSt.ease.to) > 0 && (Number(teSt.towerBest) || 0) < Number(teSt.ease.to)) {
@@ -8836,32 +8837,67 @@ class GameAutoPilot(
               } else {
                 var teBr = await teBridge.buy();
                 if (teBr && teBr.ok) {
-                  note('Da mua 1 Lenh Bai Hoi Thap (-' + teSt.kim + ' KNB)');
+                  note('🎫 Đã mua 1 Lệnh Bài Hồi Tháp (-' + teSt.kim + ' KNB)');
                   await sleep(350);
                   teSt = await teBridge.getStatus(true);
+                  if (!teSt || !teSt.ok || teSt.tokens <= 0) {
+                    A.towerEaseNextAt = teNow + 60000;
+                    note('⚠️ Chưa thấy LB Hồi Tháp trong túi sau khi mua, thử lại sau 60s');
+                    teSt = null;
+                  }
                 } else {
-                  A.towerEaseNextAt = teNow + (teBr && teBr.reason === 'busy' ? 10000 : 10 * 60000);
+                  var teBrReason = (teBr && teBr.reason) || 'không rõ';
+                  if (teBrReason === 'busy') {
+                    A.towerEaseNextAt = teNow + 10000;
+                  } else {
+                    A.towerEaseNextAt = teNow + 60000;
+                    note('⚠️ Mua LB Hồi Tháp chưa thành công (' + teBrReason + '), thử lại sau 60s');
+                  }
                   teSt = null;
                 }
               }
             }
             if (teSt && teSt.ok && teSt.tokens > 0 && !teSt.usedToday && !teSt.paidSpent) {
-              if (teSt.inTower || inTowerRightNow) {
+              var stillInTower = Boolean(teSt.inTower || inTowerRightNow);
+              if (stillInTower) {
                 var teGa = window.__VLM_GAME_ACTIONS__;
-                if (teGa && typeof teGa.switchMode === 'function') teGa.switchMode('farm');
-                await sleep(1200);
+                if (teGa && typeof teGa.exitTowerForWb === 'function') teGa.exitTowerForWb();
+                else if (teGa && typeof teGa.switchMode === 'function') teGa.switchMode('farm');
+                var teDeadline = Date.now() + 4000;
+                while (Date.now() < teDeadline) {
+                  await sleep(250);
+                  var teCur = window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.read === 'function' ? window.__VLM_GAME_STATE__.read() : null;
+                  if (teCur && !teCur.inTower) {
+                    stillInTower = false;
+                    break;
+                  }
+                }
+                if (stillInTower) {
+                  A.towerEaseNextAt = teNow + 3000;
+                  note('⏳ Đang rời Tháp để dùng LB Hồi Tháp, thử lại sau 3s');
+                  teSt = null;
+                }
               }
+            }
+            if (teSt && teSt.ok && teSt.tokens > 0 && !teSt.usedToday && !teSt.paidSpent) {
               var teUr = await teBridge.use();
               if (teUr && teUr.ok) {
                 A.towerEaseNextAt = teNow + 10 * 60000;
-                note('Da dung Lenh Bai Hoi Thap (' + teUr.from + '-' + teUr.to + ' de nhu 1-' + (teUr.floors || 500) + ')');
+                note('🗼 Đã dùng Lệnh Bài Hồi Tháp (' + teUr.from + '-' + teUr.to + ' dễ như 1-' + (teUr.floors || 500) + ')');
               } else {
-                A.towerEaseNextAt = teNow + (teUr && teUr.reason === 'busy' ? 10000 : 60000);
+                var teUrReason = (teUr && teUr.reason) || 'không rõ';
+                if (teUrReason === 'busy') {
+                  A.towerEaseNextAt = teNow + 10000;
+                } else {
+                  A.towerEaseNextAt = teNow + 60000;
+                  note('⚠️ Dùng LB Hồi Tháp chưa thành công (' + teUrReason + '), thử lại sau 60s');
+                }
               }
             }
           }
         } catch (teErr) {
           A.towerEaseNextAt = teNow + 60000;
+          note('⚠️ Lỗi xử lý LB Hồi Tháp: ' + ((teErr && teErr.message) || teErr));
         } finally {
           A.towerEaseBusy = false;
         }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -109,6 +110,8 @@ fun GameStatusStrip(
     val safeCount = tabCount.coerceAtLeast(0)
     val safeSelected = if (safeCount == 0) 0 else selectedTabIndex.coerceIn(0, safeCount - 1)
 
+    val showEvSeedGateBanner = System.currentTimeMillis() in 1798736400000L until 1798822800000L
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -118,6 +121,23 @@ fun GameStatusStrip(
         border = BorderStroke(1.dp, StripBorder)
     ) {
         CompositionLocalProvider(LocalDensity provides labelDensity) {
+          Column(modifier = Modifier.fillMaxWidth()) {
+            if (showEvSeedGateBanner) {
+                Text(
+                    text = "Đợi 8h, sau khi bạn Gieo cây, các chức năng sẽ mở lại, để các bạn không bỏ lỡ nhiệm vụ EV",
+                    color = Color(0xFFFFF3CD),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF92400E))
+                        .border(0.5.dp, Color(0xFFF59E0B))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("ev_seed_gate_banner")
+                )
+            }
             if (safeCount <= 4) {
                 // ===== NHÁNH LEGACY — NGUYÊN VĂN (N ≤ 4) =====
                 // chip đang chọn co giãn (weight 1f), các chip còn lại cố định 44dp.
@@ -237,6 +257,7 @@ fun GameStatusStrip(
                     )
                 }
             }
+          }
         }
     }
 }
