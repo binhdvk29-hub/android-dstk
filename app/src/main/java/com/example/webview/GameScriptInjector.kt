@@ -1648,8 +1648,9 @@ window.__VLM_GAME_STATE__ = {
       const total = arr.length || 8;
       const opened = Array.isArray(used) ? used.length : 0;
       const nextCost = (opened < total && arr[opened]) ? (Number(arr[opened][0]) || 0) : 0;
-      return { tokens: tokens, opened: opened, total: total, nextCost: nextCost };
-    }, { tokens: 0, opened: 0, total: 8, nextCost: 0 });
+      const prices = arr.map(function (x) { return Number(x && x[0]) || 0; });
+      return { tokens: tokens, opened: opened, total: total, nextCost: nextCost, prices: prices };
+    }, { tokens: 0, opened: 0, total: 8, nextCost: 0, prices: [] });
     const lbOk = safe(function () {
       if (o.lvl < 20) return false;
       if (serverAuthority) {
@@ -1811,6 +1812,7 @@ window.__VLM_GAME_STATE__ = {
       dongSonOpened: dongSon.opened,
       dongSonTotal: dongSon.total,
       dongSonNextCost: dongSon.nextCost,
+      dongSonPrices: dongSon.prices,
       serverAuthority: serverAuthority,
       assassinBudgetKnown: assassinBudgetKnown,
       assassinRemaining: assassinRemaining,
@@ -2677,8 +2679,11 @@ window.__VLM_GAME_ACTIONS__ = {
     if ((typeof localRewardBusy !== "undefined" && localRewardBusy) ||
         (typeof localRewardPending === "function" && localRewardPending()) ||
         (typeof localEquipmentJobs !== "undefined" && localEquipmentJobs && localEquipmentJobs.size > 0) ||
-        (window.localGameStorage && window.localGameStorage.frozen)) {
-      return { ok: false, reason: "tx_busy" };
+        (window.localGameStorage && (window.localGameStorage.frozen || window.localGameStorage.pending))) {
+      return { ok: false, reason: (window.localGameStorage && window.localGameStorage.pending) ? "storage_pending" : "tx_busy" };
+    }
+    if (typeof localTownOnlyEnabled === "function" && localTownOnlyEnabled() && typeof localTownReady === "function" && !localTownReady()) {
+      return { ok: false, reason: "need_town" };
     }
     try {
       const p = typeof Q === "function" ? Q() : null;
@@ -2692,10 +2697,18 @@ window.__VLM_GAME_ACTIONS__ = {
       const tokens = Math.max(0, Number(p && p.stat && p.stat.tokens) || 0);
       if (tokens < cost) return { ok: false, reason: "not_enough_tokens" };
       const slotNow = typeof m0 === "undefined" ? 0 : m0;
-      const res = await localRewardAction("/api/reward-wallet/event", { slot: slotNow, turn: t });
+      localRewardAction.lastError = "";
+      const res = await localRewardAction("/api/reward-wallet/event", { slot: slotNow, turn: t + 1 });
       const pAfter = typeof Q === "function" ? Q() : null;
       const usedAfter = (typeof localEventDailyItems === "function" && pAfter) ? localEventDailyItems(pAfter) : [];
-      return { ok: Boolean(res) || usedAfter.length > t, turn: t, cost: cost, result: res || null };
+      const okNow = Boolean(res) || usedAfter.length > t;
+      return {
+        ok: okNow,
+        turn: t,
+        cost: cost,
+        result: res || null,
+        reason: okNow ? "" : String((localRewardAction && localRewardAction.lastError) || "action_failed")
+      };
     } catch (err) {
       return { ok: false, reason: String(err && err.message ? err.message : err) };
     }

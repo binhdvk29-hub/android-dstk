@@ -9438,28 +9438,34 @@ class GameAutoPilot(
             }
             if (A.cfg.evDongSonEnabled && typeof gaTown.openDongSonBox === 'function') {
               var dsCountA = 0;
+              var dsLastFailA = '';
               for (var dsTryA = 0; dsTryA < 8; dsTryA++) {
                 var lvDsA = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
                   ? window.__VLM_GAME_STATE__.getLive() : null;
                 if (!wantDongSonOpen(lvDsA, A.cfg)) break;
                 var dsResA = null;
-                for (var retryDsA = 0; retryDsA < 3; retryDsA++) {
-                  await waitTxIdle(3500);
+                for (var retryDsA = 0; retryDsA < 6; retryDsA++) {
+                  await waitTxIdle(4000);
                   A.txCooldownUntil = 0;
-                  dsResA = await runWithTxLock(function () { return gaTown.openDongSonBox(Number(lvDsA.dongSonOpened) || 0).catch(function () { return null; }); }, 4000);
+                  dsResA = await runWithTxLock(function () { return gaTown.openDongSonBox(Number(lvDsA.dongSonOpened) || 0).catch(function () { return null; }); }, 4500);
                   if (dsResA && dsResA.ok) break;
-                  var rsnA = String((dsResA && dsResA.reason) || '');
-                  if (rsnA === 'tx_busy' || rsnA === 'equip_busy' || rsnA === 'busy' || rsnA === 'pending') {
-                    await sleep(800);
+                  var rsnA = String((dsResA && (dsResA.reason || dsResA.error)) || '');
+                  dsLastFailA = rsnA;
+                  if (rsnA === 'storage_pending' || rsnA === 'tx_busy' || rsnA === 'equip_busy' || rsnA === 'busy' || rsnA === 'pending' || rsnA === 'need_town') {
+                    await sleep(1000);
                     continue;
                   }
                   break;
                 }
-                if (!dsResA || !dsResA.ok) break;
+                if (!dsResA || !dsResA.ok) {
+                  if (dsLastFailA) note('⚠️ Mở Hộp Đông Sơn #' + ((Number(lvDsA.dongSonOpened) || 0) + 1) + ' thất bại: ' + dsLastFailA);
+                  break;
+                }
                 dsCountA++;
-                await sleep(450);
+                await sleep(700);
               }
               if (dsCountA > 0) trip.notes.push('mở ' + dsCountA + ' Hộp Đông Sơn');
+              else if (trip.reason === 'Mở Hộp Đông Sơn') A.lastDongSonTripAt = Date.now() + 10 * 60000;
             }
           } finally {
             trip.runningSteps = false;
@@ -9498,15 +9504,15 @@ class GameAutoPilot(
         startTripA('Bán đồ ' + invLenA + '/' + invMaxA, true);
         return;
       }
+      if (!gbSoonA && twSafeA && wantDongSonFullTrip(liveWb, A.cfg) && Date.now() - (A.lastDongSonTripAt || 0) >= 5 * 60000) {
+        A.lastDongSonTripAt = Date.now();
+        startTripA('Mở Hộp Đông Sơn', false);
+        return;
+      }
       if (!(liveWb && liveWb.inTower) && !gbSoonA) {
         if (A.buffNeedsTown && Date.now() - (A.lastTownBuffTripAt || 0) >= 10 * 60000) {
           A.lastTownBuffTripAt = Date.now();
           startTripA('Dùng/mua Buff', false);
-          return;
-        }
-        if (wantDongSonOpen(liveWb, A.cfg) && Date.now() - (A.lastDongSonTripAt || 0) >= 5 * 60000) {
-          A.lastDongSonTripAt = Date.now();
-          startTripA('Mở Hộp Đông Sơn', false);
           return;
         }
         if (Date.now() - (A.lastTownFullTripAt || 0) >= 30 * 60000) {
@@ -9514,8 +9520,9 @@ class GameAutoPilot(
           var wSg = sgGrps.length > 0 && typeof gaTown.hasSellableSharedGold === 'function' && gaTown.hasSellableSharedGold(sgGrps, keepGoldSetIds);
           var wGf = Boolean(liveWb && liveWb.qua && ((A.cfg.qua && (liveWb.qua.login > 0 || liveWb.qua.lvms > 0)) || (A.cfg.pd && liveWb.qua.chest > 0)));
           var wRw = Boolean(A.cfg.autoRewards && A.rewardsNeedsTown);
-          if (wEx || wSg || wGf || wRw) {
-            startTripA(wEx ? 'Đổi bộ HKC' : (wSg ? 'Bán HKC thừa' : (wGf ? 'Nhận quà ngày' : 'Mở thưởng')), false);
+          var wDs = wantDongSonOpen(liveWb, A.cfg);
+          if (wEx || wSg || wGf || wRw || wDs) {
+            startTripA(wEx ? 'Đổi bộ HKC' : (wSg ? 'Bán HKC thừa' : (wDs ? 'Mở Hộp Đông Sơn' : (wGf ? 'Nhận quà ngày' : 'Mở thưởng'))), false);
             return;
           }
           if (!A.lastTownPendTripAt) A.lastTownPendTripAt = Date.now();
@@ -11612,6 +11619,23 @@ class GameAutoPilot(
     var cost = Number(lv.dongSonNextCost) || 0;
     var tokens = Number(lv.tokens) || 0;
     return opened < Math.min(maxBoxes, total) && cost > 0 && tokens >= cost;
+  }
+
+  function wantDongSonFullTrip(lv, cfg) {
+    if (!wantDongSonOpen(lv, cfg)) return false;
+    var maxBoxes = Math.max(1, Math.min(8, Number(cfg.evDongSonMaxBoxes) || 8));
+    var opened = Number(lv.dongSonOpened) || 0;
+    var total = Number(lv.dongSonTotal) || 8;
+    var target = Math.min(maxBoxes, total);
+    var prices = (Array.isArray(lv.dongSonPrices) && lv.dongSonPrices.length >= total)
+      ? lv.dongSonPrices
+      : [10, 35, 50, 80, 150, 300, 400, 400];
+    var need = 0;
+    for (var i = opened; i < target; i++) {
+      need += Math.max(0, Number(prices[i]) || 0);
+    }
+    var tokens = Number(lv.tokens) || 0;
+    return need > 0 && tokens >= need;
   }
 
   async function checkDongSonEvent() {
