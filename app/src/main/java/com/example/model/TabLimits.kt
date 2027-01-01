@@ -8,20 +8,20 @@ package com.example.model
  * `onRenderProcessGone`, các `Runnable` retry và coroutine watchdog giữ index đã chụp trước
  * khi người dùng đổi số tab, nên cấp lại mảng sẽ làm chúng trỏ sai hoặc ném.
  *
- * `DEFAULT = 4` giữ nguyên hành vi hiện tại ⇒ không cần migrate dữ liệu nào.
+ * `DEFAULT = 2` giữ nguyên giới hạn 2 acc / 1 IP.
  */
 object TabLimits {
 
     const val MIN = 1
 
-    /** Hành vi hôm nay; cũng là giá trị đã đo trên thiết bị. */
-    const val DEFAULT = 4
+    /** Mặc định 2 tab (tuân thủ tối đa 2 tài khoản / 1 IP). */
+    const val DEFAULT = 2
 
-    /** Trần khuyến nghị: 4 renderer ≈ 1.2 GB. Vượt mức này mới cần cảnh báo + hạ FPS. */
-    const val RECOMMENDED_MAX = 4
+    /** Trần khuyến nghị: 2 tab / 1 IP. */
+    const val RECOMMENDED_MAX = 2
 
-    /** Giới hạn tối đa 4 tab / 4 tài khoản. */
-    const val HARD_MAX = 4
+    /** Giới hạn tối đa 2 tab / 2 tài khoản trên 1 IP. */
+    const val HARD_MAX = 2
 
     /** Kích thước cố định của mọi mảng theo index tab. */
     const val SLOT_COUNT = 8

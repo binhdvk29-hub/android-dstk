@@ -601,7 +601,7 @@ fun ControlSheet(
                         )
                     }
 
-                    // Hàng 3: SỐ TAB (tối đa 4)
+                    // Hàng 3: SỐ TAB (tối đa 2)
                     TabCountStepper(
                         tabCount = tabCount,
                         maxTabCount = maxTabCount,
