@@ -22,6 +22,7 @@ import android.widget.Toast
 import com.example.backup.AccountBackupManager
 import com.example.update.UpdateCheckState
 import com.example.webview.GameTabManager
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -139,66 +140,83 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
-        tabManager.onFpsChanged = { newFps -> _fps.value = newFps }
-        (getApplication<Application>() as? VolamIdleApp)?.onMemoryTrimRequested = { level ->
-            tabManager.trimMemory(level)
+        // Cô lập hoàn toàn luồng tự kiểm tra cập nhật lên đầu init để lỗi ở phần khác không làm liệt Cập Nhật
+        val updateExceptionHandler = CoroutineExceptionHandler { _, _ -> }
+        viewModelScope.launch(updateExceptionHandler) {
+            delay(1500L)
+            while (true) {
+                runCatching { checkAppUpdate(silent = true) }
+                delay(30L * 60L * 1000L)
+            }
+        }
+
+        runCatching {
+            tabManager.onFpsChanged = { newFps -> _fps.value = newFps }
+            (getApplication<Application>() as? VolamIdleApp)?.onMemoryTrimRequested = { level ->
+                tabManager.trimMemory(level)
+            }
         }
 
         viewModelScope.launch(Dispatchers.Default) {
             while (true) {
-                val rxOffset = prefs.getRxOffset()
-                val txOffset = prefs.getTxOffset()
-                val sampled = trafficMonitor.sample(rxOffset, txOffset)
-                _networkData.value = sampled
+                runCatching {
+                    val rxOffset = prefs.getRxOffset()
+                    val txOffset = prefs.getTxOffset()
+                    val sampled = trafficMonitor.sample(rxOffset, txOffset)
+                    _networkData.value = sampled
+                }
                 delay(if (_isSleepMode.value) 6000L else 3000L)
-            }
-        }
-
-        // Tự động kiểm tra bản cập nhật mới mỗi 30 phút (hiển thị ký hiệu (!) khi có bản mới, không bật popup làm phiền)
-        viewModelScope.launch {
-            delay(1500L)
-            while (true) {
-                checkAppUpdate(silent = true)
-                delay(30L * 60L * 1000L)
             }
         }
     }
 
     fun openUpdateDialogOrCheck() {
-        val currentState = _updateState.value
-        if (currentState is UpdateCheckState.Downloading) {
+        try {
+            val currentState = _updateState.value
+            if (currentState is UpdateCheckState.Downloading) {
+                _isUpdateDialogOpen.value = true
+                return
+            }
+            val knownRelease = _availableUpdateRelease.value
+            if (knownRelease != null) {
+                _updateState.value = UpdateCheckState.Available(knownRelease)
+                _isUpdateDialogOpen.value = true
+                return
+            }
+            checkAppUpdate(silent = false)
+        } catch (err: Throwable) {
+            _updateState.value = UpdateCheckState.Error(err.message ?: "Không thể mở cập nhật")
             _isUpdateDialogOpen.value = true
-            return
         }
-        val knownRelease = _availableUpdateRelease.value
-        if (knownRelease != null) {
-            _updateState.value = UpdateCheckState.Available(knownRelease)
-            _isUpdateDialogOpen.value = true
-            return
-        }
-        checkAppUpdate(silent = false)
     }
 
     fun checkAppUpdate(silent: Boolean = false) {
         if (_updateState.value is UpdateCheckState.Checking || _updateState.value is UpdateCheckState.Downloading) return
         viewModelScope.launch {
-            if (!silent) _updateState.value = UpdateCheckState.Checking
-            val res = updateManager.checkLatestRelease()
-            res.onSuccess { rel ->
-                if (rel != null) {
-                    _availableUpdateRelease.value = rel
-                    _updateState.value = UpdateCheckState.Available(rel)
+            try {
+                if (!silent) _updateState.value = UpdateCheckState.Checking
+                val res = updateManager.checkLatestRelease()
+                res.onSuccess { rel ->
+                    if (rel != null) {
+                        _availableUpdateRelease.value = rel
+                        _updateState.value = UpdateCheckState.Available(rel)
+                        if (!silent) {
+                            _isUpdateDialogOpen.value = true
+                        }
+                    } else {
+                        _availableUpdateRelease.value = null
+                        if (!silent) {
+                            _updateState.value = UpdateCheckState.UpToDate(updateRepoName)
+                            _isUpdateDialogOpen.value = false
+                        }
+                    }
+                }.onFailure { err ->
                     if (!silent) {
+                        _updateState.value = UpdateCheckState.Error(err.message ?: "Không thể kiểm tra cập nhật")
                         _isUpdateDialogOpen.value = true
                     }
-                } else {
-                    _availableUpdateRelease.value = null
-                    if (!silent) {
-                        _updateState.value = UpdateCheckState.UpToDate(updateRepoName)
-                        _isUpdateDialogOpen.value = false
-                    }
                 }
-            }.onFailure { err ->
+            } catch (err: Throwable) {
                 if (!silent) {
                     _updateState.value = UpdateCheckState.Error(err.message ?: "Không thể kiểm tra cập nhật")
                     _isUpdateDialogOpen.value = true
@@ -211,15 +229,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_updateState.value is UpdateCheckState.Downloading) return
         _isUpdateDialogOpen.value = true
         viewModelScope.launch {
-            _updateState.value = UpdateCheckState.Downloading(release, 0)
-            val res = updateManager.downloadAndInstall(release) { pct ->
-                _updateState.value = UpdateCheckState.Downloading(release, pct)
-            }
-            res.onSuccess {
-                _availableUpdateRelease.value = null
-                _isUpdateDialogOpen.value = false
-                _updateState.value = UpdateCheckState.Idle
-            }.onFailure { err ->
+            try {
+                _updateState.value = UpdateCheckState.Downloading(release, 0)
+                val res = updateManager.downloadAndInstall(release) { pct ->
+                    _updateState.value = UpdateCheckState.Downloading(release, pct)
+                }
+                res.onSuccess {
+                    _availableUpdateRelease.value = null
+                    _isUpdateDialogOpen.value = false
+                    _updateState.value = UpdateCheckState.Idle
+                }.onFailure { err ->
+                    _updateState.value = UpdateCheckState.Error(err.message ?: "Lỗi tải bản cập nhật")
+                    _isUpdateDialogOpen.value = true
+                }
+            } catch (err: Throwable) {
                 _updateState.value = UpdateCheckState.Error(err.message ?: "Lỗi tải bản cập nhật")
                 _isUpdateDialogOpen.value = true
             }
