@@ -227,13 +227,24 @@ class GameTabManager(
             .build()
     }
 
-    private class CachedPatchedJs(val bytes: ByteArray, val cachedAtMs: Long)
+    private class CachedPatchedJs(
+        val file: java.io.File,
+        val cachedAtMs: Long,
+        val etag: String = "",
+        val lastModified: String = ""
+    )
 
+    private val mediaFontExtRegex = Regex(".*\\.(mp3|ogg|wav|m4a|aac|mp4|webm|woff2?|ttf|otf)(\\?.*)?$", RegexOption.IGNORE_CASE)
     private val patchedGameJsLock = Any()
     private val patchedGameJsCache = object : LinkedHashMap<String, CachedPatchedJs>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedPatchedJs>?): Boolean {
-            return size > 2
+            return size > 4
         }
+    }
+
+    private fun gameJsCacheKey(url: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(("main_v1|" + url).toByteArray(Charsets.UTF_8))
+        return digest.take(12).joinToString("") { "%02x".format(it) }
     }
 
     private fun invalidatePatchedGameJsCache() {
@@ -553,6 +564,10 @@ class GameTabManager(
                 val req = request ?: return null
                 if (!req.method.equals("GET", ignoreCase = true)) return null
                 val uri = req.url ?: return null
+                val urlStr = uri.toString()
+                if (!urlStr.startsWith("data:") && !urlStr.startsWith("blob:") && mediaFontExtRegex.matches(urlStr)) {
+                    return WebResourceResponse("application/octet-stream", "binary", ByteArrayInputStream(ByteArray(0)))
+                }
                 val path = uri.path ?: return null
                 val host = uri.host?.lowercase() ?: return null
                 val isGameHost = host == PreferencesManager.GAME_HOST ||
@@ -561,7 +576,7 @@ class GameTabManager(
                     host.contains("volam-idle")
                 if (!isGameHost || !path.endsWith("/app/game.js")) return null
 
-                val patchedBytes = fetchAndPatchGameJs(uri.toString(), req.requestHeaders) ?: return null
+                val patchedStream = fetchAndPatchGameJsStream(urlStr, req.requestHeaders) ?: return null
                 val origin = req.requestHeaders["Origin"]
                 val respHeaders = HashMap<String, String>(4).apply {
                     put("Content-Type", "application/javascript; charset=utf-8")
@@ -576,7 +591,7 @@ class GameTabManager(
                     200,
                     "OK",
                     respHeaders,
-                    ByteArrayInputStream(patchedBytes)
+                    patchedStream
                 )
             }
 
@@ -1554,39 +1569,77 @@ class GameTabManager(
         )
     }
 
-    private fun fetchAndPatchGameJs(url: String, reqHeaders: Map<String, String>?): ByteArray? {
-        val nowMs = System.currentTimeMillis()
+    private fun fetchAndPatchGameJsStream(url: String, reqHeaders: Map<String, String>?): java.io.InputStream? {
+        val freshTtlMs = 4 * 60 * 60_000L
+        val staleTtlMs = 24 * 60 * 60_000L
+        val cacheDir = java.io.File(context.cacheDir, "vlm_gamejs_cache")
+        val key = gameJsCacheKey(url)
+        val jsFile = java.io.File(cacheDir, "$key.js")
+        val metaFile = java.io.File(cacheDir, "$key.meta")
+
         synchronized(patchedGameJsLock) {
-            val cached = patchedGameJsCache[url]
-            if (cached != null && nowMs - cached.cachedAtMs <= 60_000L) {
-                return cached.bytes
+            val nowMs = System.currentTimeMillis()
+            val mem = patchedGameJsCache[url]
+            if (mem != null && mem.file.isFile && mem.file.length() > 1024L && (nowMs - mem.cachedAtMs) < freshTtlMs) {
+                return runCatching { java.io.FileInputStream(mem.file) }.getOrNull()
             }
-            if (cached != null) {
-                patchedGameJsCache.remove(url)
+            if (jsFile.isFile && jsFile.length() > 1024L && (nowMs - jsFile.lastModified()) < freshTtlMs) {
+                val lines = runCatching { if (metaFile.isFile) metaFile.readLines(Charsets.UTF_8) else emptyList() }.getOrDefault(emptyList())
+                val entry = CachedPatchedJs(jsFile, jsFile.lastModified(), lines.getOrNull(0)?.trim().orEmpty(), lines.getOrNull(1)?.trim().orEmpty())
+                patchedGameJsCache[url] = entry
+                return runCatching { java.io.FileInputStream(jsFile) }.getOrNull()
             }
-        }
-        return try {
-            val reqBuilder = Request.Builder()
-                .url(url)
-                .header("User-Agent", MOBILE_USER_AGENT)
-                .header("Cache-Control", "no-cache")
-            val referer = reqHeaders?.get("Referer")
-            if (!referer.isNullOrBlank()) {
-                reqBuilder.header("Referer", referer)
-            }
-            gameJsHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val raw = resp.body?.string()
-                if (raw.isNullOrBlank()) return null
-                val patched = GameScriptInjector.patchGameScriptSource(raw)
-                val bytes = patched.toByteArray(Charsets.UTF_8)
-                synchronized(patchedGameJsLock) {
-                    patchedGameJsCache[url] = CachedPatchedJs(bytes, System.currentTimeMillis())
+
+            val staleLines = runCatching { if (metaFile.isFile) metaFile.readLines(Charsets.UTF_8) else emptyList() }.getOrDefault(emptyList())
+            val hasStale = jsFile.isFile && jsFile.length() > 1024L && (nowMs - jsFile.lastModified()) < staleTtlMs
+            val staleEtag = if (hasStale) staleLines.getOrNull(0)?.trim().orEmpty() else ""
+            val staleLm = if (hasStale) staleLines.getOrNull(1)?.trim().orEmpty() else ""
+
+            return try {
+                val reqBuilder = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", MOBILE_USER_AGENT)
+                if (staleEtag.isNotEmpty()) reqBuilder.header("If-None-Match", staleEtag)
+                if (staleLm.isNotEmpty()) reqBuilder.header("If-Modified-Since", staleLm)
+                val referer = reqHeaders?.get("Referer")
+                if (!referer.isNullOrBlank()) {
+                    reqBuilder.header("Referer", referer)
                 }
-                bytes
+                gameJsHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (resp.code == 304 && hasStale) {
+                        val touchNow = System.currentTimeMillis()
+                        runCatching { jsFile.setLastModified(touchNow) }
+                        patchedGameJsCache[url] = CachedPatchedJs(jsFile, touchNow, staleEtag, staleLm)
+                        return java.io.FileInputStream(jsFile)
+                    }
+                    if (!resp.isSuccessful) {
+                        return if (hasStale) runCatching { java.io.FileInputStream(jsFile) }.getOrNull() else null
+                    }
+                    val raw = resp.body?.string()
+                    if (raw.isNullOrBlank()) {
+                        return if (hasStale) runCatching { java.io.FileInputStream(jsFile) }.getOrNull() else null
+                    }
+                    val patched = GameScriptInjector.patchGameScriptSource(raw)
+                    val bytes = patched.toByteArray(Charsets.UTF_8)
+                    if (!cacheDir.exists()) cacheDir.mkdirs()
+                    val tmpFile = java.io.File(cacheDir, "$key.tmp")
+                    tmpFile.writeBytes(bytes)
+                    if (!tmpFile.renameTo(jsFile)) {
+                        jsFile.writeBytes(bytes)
+                        tmpFile.delete()
+                    }
+                    val etag = resp.header("ETag").orEmpty().trim()
+                    val lm = resp.header("Last-Modified").orEmpty().trim()
+                    if (etag.isNotEmpty() || lm.isNotEmpty()) {
+                        runCatching { metaFile.writeText("$etag\n$lm", Charsets.UTF_8) }
+                    }
+                    val savedAt = System.currentTimeMillis()
+                    patchedGameJsCache[url] = CachedPatchedJs(jsFile, savedAt, etag, lm)
+                    java.io.FileInputStream(jsFile)
+                }
+            } catch (_: Throwable) {
+                if (hasStale) runCatching { java.io.FileInputStream(jsFile) }.getOrNull() else null
             }
-        } catch (_: Throwable) {
-            null
         }
     }
 
