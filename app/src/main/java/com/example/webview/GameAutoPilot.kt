@@ -127,9 +127,16 @@ data class AutoConfig(
     val evGhKnbShard: String = "",
     val evGhKnbFallbackFree: Boolean = true,
     val evGhAutoTasks: Boolean = false,
+    val evGhAutoPlant: Boolean = false,
     val evGhAutoUpgrade: Boolean = false,
     val evGhUpgradeUseRare: Boolean = false,
     val evGhGateUnlocked: Boolean = false,
+    val tkcEnabled: Boolean = false,
+    val tkcAutoEnter: Boolean = true,
+    val tkcAutoBuy: Boolean = false,
+    val tkcMaxTicketsPerDay: Int = 1,
+    val tkcMinKnbKeep: Int = 500,
+    val tkcStopAfterWeekGoal: Boolean = false,
     val autoRewards: Boolean = false,
     val doAssassinBoat: Boolean = true,
     val satDailyLimit: Int = 20,
@@ -203,9 +210,16 @@ data class AutoConfig(
         o.put("evGhKnbShard", evGhKnbShard)
         o.put("evGhKnbFallbackFree", evGhKnbFallbackFree)
         o.put("evGhAutoTasks", evGhAutoTasks)
+        o.put("evGhAutoPlant", evGhAutoPlant)
         o.put("evGhAutoUpgrade", evGhAutoUpgrade)
         o.put("evGhUpgradeUseRare", evGhUpgradeUseRare)
         o.put("evGhGateUnlocked", evGhGateUnlocked)
+        o.put("tkcEnabled", tkcEnabled)
+        o.put("tkcAutoEnter", tkcAutoEnter)
+        o.put("tkcAutoBuy", tkcAutoBuy)
+        o.put("tkcMaxTicketsPerDay", tkcMaxTicketsPerDay.coerceIn(1, 10))
+        o.put("tkcMinKnbKeep", tkcMinKnbKeep.coerceIn(0, 1000000))
+        o.put("tkcStopAfterWeekGoal", tkcStopAfterWeekGoal)
         o.put("autoRewards", autoRewards)
         o.put("doAssassinBoat", doAssassinBoat)
         o.put("satDailyLimit", if (satDailyLimit == 40) 40 else 20)
@@ -738,9 +752,16 @@ data class AutoConfig(
                 evGhKnbShard = o.optString("evGhKnbShard", DEF.evGhKnbShard).trim(),
                 evGhKnbFallbackFree = o.optBoolean("evGhKnbFallbackFree", DEF.evGhKnbFallbackFree),
                 evGhAutoTasks = o.optBoolean("evGhAutoTasks", DEF.evGhAutoTasks),
+                evGhAutoPlant = o.optBoolean("evGhAutoPlant", DEF.evGhAutoPlant),
                 evGhAutoUpgrade = o.optBoolean("evGhAutoUpgrade", DEF.evGhAutoUpgrade),
                 evGhUpgradeUseRare = o.optBoolean("evGhUpgradeUseRare", DEF.evGhUpgradeUseRare),
                 evGhGateUnlocked = o.optBoolean("evGhGateUnlocked", DEF.evGhGateUnlocked),
+                tkcEnabled = o.optBoolean("tkcEnabled", DEF.tkcEnabled),
+                tkcAutoEnter = o.optBoolean("tkcAutoEnter", DEF.tkcAutoEnter),
+                tkcAutoBuy = o.optBoolean("tkcAutoBuy", DEF.tkcAutoBuy),
+                tkcMaxTicketsPerDay = o.optInt("tkcMaxTicketsPerDay", DEF.tkcMaxTicketsPerDay).coerceIn(1, 10),
+                tkcMinKnbKeep = o.optInt("tkcMinKnbKeep", DEF.tkcMinKnbKeep).coerceIn(0, 1000000),
+                tkcStopAfterWeekGoal = o.optBoolean("tkcStopAfterWeekGoal", DEF.tkcStopAfterWeekGoal),
                 autoRewards = o.optBoolean("autoRewards", DEF.autoRewards),
                 doAssassinBoat = o.optBoolean("doAssassinBoat", DEF.doAssassinBoat),
                 satDailyLimit = if (o.optInt("satDailyLimit", DEF.satDailyLimit) == 40) 40 else 20,
@@ -1342,7 +1363,8 @@ class GameAutoPilot(
     targetPriority: 'near', antiLagCorner: true, antiLagDelaySec: 12, ttlBuyQty: 1, tt2BuyQty: 1, qhtBuyQty: 1,
     evDongSonEnabled: false, evDongSonMaxBoxes: 8,
     evGhHarvestEnabled: false, evGhHarvestMode: 'free', evGhFreeWaitFull: false, evGhKnbTiers: [], evGhKnbShard: '',
-    evGhKnbFallbackFree: true, evGhAutoTasks: false, evGhAutoUpgrade: false, evGhUpgradeUseRare: false, evGhGateUnlocked: false,
+    evGhKnbFallbackFree: true, evGhAutoTasks: false, evGhAutoPlant: false, evGhAutoUpgrade: false, evGhUpgradeUseRare: false, evGhGateUnlocked: false,
+    tkcEnabled: false, tkcAutoEnter: true, tkcAutoBuy: false, tkcMaxTicketsPerDay: 1, tkcMinKnbKeep: 500, tkcStopAfterWeekGoal: false,
     autoRewards: false, doAssassinBoat: true, satDailyLimit: 20, worldBossHk: true, doFieldGoldBoss: true,
     autoCloseIdleSec: 0, towerDailyLimit: 500, towerAfterLimitMode: 'farm', autoTowerEase: false, towerAntiStuck: false, towerStuckCooldownMin: 10,
     sellSharedGoldSets: [],
@@ -1724,6 +1746,7 @@ class GameAutoPilot(
     var prevLdtBuyQty = parseInt(A.cfg.ldtBuyQty, 10) || 0;
     var prevTtl = !!A.cfg.ttl;
     var prevDongSon = !!A.cfg.evDongSonEnabled;
+    var prevTkc = !!A.cfg.tkcEnabled;
     var prevRewards = !!A.cfg.autoRewards;
     var prevTt2 = !!A.cfg.tt2;
     var prevQht = !!A.cfg.qht;
@@ -1793,7 +1816,11 @@ class GameAutoPilot(
       delete A.cool.pb_probe;
       if (A.cfg.st && !prevSt) dayClear('stx');
       if (A.cfg.dt && !prevDt) delete A.cool.dt_stall_skip;
-      if (A.cfg.evDongSonEnabled && !prevDongSon) A.dongSonNextCheckAt = 0;
+      if (A.cfg.evDongSonEnabled && !prevDongSon) {
+        A.dongSonNextCheckAt = 0;
+        A.lastDongSonTripAt = 0;
+      }
+      if (A.cfg.tkcEnabled && !prevTkc) A.tkcNextCheckAt = 0;
       if (A.cfg.autoRewards && !prevRewards) A.rewardsNextAt = 0;
       A.cfg.doAssassinBoat = A.cfg.doAssassinBoat !== false;
       A.cfg.satDailyLimit = (Number(c && c.satDailyLimit) === 40) ? 40 : 20;
@@ -9415,12 +9442,22 @@ class GameAutoPilot(
                 var lvDsA = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
                   ? window.__VLM_GAME_STATE__.getLive() : null;
                 if (!wantDongSonOpen(lvDsA, A.cfg)) break;
-                await waitTxIdle(3500);
-                A.txCooldownUntil = 0;
-                var dsResA = await runWithTxLock(function () { return gaTown.openDongSonBox(Number(lvDsA.dongSonOpened) || 0).catch(function () { return null; }); }, 4000);
+                var dsResA = null;
+                for (var retryDsA = 0; retryDsA < 3; retryDsA++) {
+                  await waitTxIdle(3500);
+                  A.txCooldownUntil = 0;
+                  dsResA = await runWithTxLock(function () { return gaTown.openDongSonBox(Number(lvDsA.dongSonOpened) || 0).catch(function () { return null; }); }, 4000);
+                  if (dsResA && dsResA.ok) break;
+                  var rsnA = String((dsResA && dsResA.reason) || '');
+                  if (rsnA === 'tx_busy' || rsnA === 'equip_busy' || rsnA === 'busy' || rsnA === 'pending') {
+                    await sleep(800);
+                    continue;
+                  }
+                  break;
+                }
                 if (!dsResA || !dsResA.ok) break;
                 dsCountA++;
-                await sleep(250);
+                await sleep(450);
               }
               if (dsCountA > 0) trip.notes.push('mở ' + dsCountA + ' Hộp Đông Sơn');
             }
@@ -9467,14 +9504,18 @@ class GameAutoPilot(
           startTripA('Dùng/mua Buff', false);
           return;
         }
+        if (wantDongSonOpen(liveWb, A.cfg) && Date.now() - (A.lastDongSonTripAt || 0) >= 5 * 60000) {
+          A.lastDongSonTripAt = Date.now();
+          startTripA('Mở Hộp Đông Sơn', false);
+          return;
+        }
         if (Date.now() - (A.lastTownFullTripAt || 0) >= 30 * 60000) {
           var wEx = keepGoldSetIds.length > 0 && typeof gaTown.hasCompleteGoldSet === 'function' && gaTown.hasCompleteGoldSet(keepGoldSetIds);
           var wSg = sgGrps.length > 0 && typeof gaTown.hasSellableSharedGold === 'function' && gaTown.hasSellableSharedGold(sgGrps, keepGoldSetIds);
           var wGf = Boolean(liveWb && liveWb.qua && ((A.cfg.qua && (liveWb.qua.login > 0 || liveWb.qua.lvms > 0)) || (A.cfg.pd && liveWb.qua.chest > 0)));
           var wRw = Boolean(A.cfg.autoRewards && A.rewardsNeedsTown);
-          var wDs = wantDongSonOpen(liveWb, A.cfg);
-          if (wEx || wSg || wGf || wRw || wDs) {
-            startTripA(wEx ? 'Đổi bộ HKC' : (wSg ? 'Bán HKC thừa' : (wDs ? 'Mở Hộp Đông Sơn' : (wGf ? 'Nhận quà ngày' : 'Mở thưởng'))), false);
+          if (wEx || wSg || wGf || wRw) {
+            startTripA(wEx ? 'Đổi bộ HKC' : (wSg ? 'Bán HKC thừa' : (wGf ? 'Nhận quà ngày' : 'Mở thưởng')), false);
             return;
           }
           if (!A.lastTownPendTripAt) A.lastTownPendTripAt = Date.now();
@@ -11549,13 +11590,7 @@ class GameAutoPilot(
   }
 
   function isEvSeedGateActive() {
-    var nowMs = getEvNowMs();
-    if (nowMs < EV_GH_CUTOVER_MS || nowMs >= EV_GH_GATE_END_MS) return false;
-    if (A.cfg && A.cfg.evGhGateUnlocked) {
-      markGhGateDone();
-      return false;
-    }
-    return !readGhGateDone();
+    return false;
   }
 
   function computeGhRipe(s, nowMs) {
@@ -11785,7 +11820,15 @@ class GameAutoPilot(
       var specials = (s.rules && Array.isArray(s.rules.specials)) ? s.rules.specials : [];
       var usedToday = (s.special && Array.isArray(s.special.usedToday) && evNow < (Number(s.nextDayAt) || 0)) ? s.special.usedToday : [];
       var choicesShards = (s.choices && Array.isArray(s.choices.shards)) ? s.choices.shards.map(function (x) { return String((x && x.name) || ''); }).filter(Boolean) : [];
-      A.ghNextCheckAt = Date.now() + ((isEvSeedGateActive() && evNow >= EV_GH_OPEN_MS) ? 30000 : 60000);
+      A.ghNextCheckAt = Date.now() + 60000;
+      if (cfg.evGhAutoPlant && !s.tree && phase === 'active' && !s.needsApproval && typeof bridge.runAction === 'function') {
+        var pRes = await bridge.runAction('plant', {}, s.seasonId);
+        if (pRes && pRes.ok && pRes.state) {
+          s = pRes.state;
+          A.ghHasTree = Boolean(s.tree);
+          setAction('🌱 Tự gieo cây Hoàng Kim');
+        }
+      }
       if (!s.tree || (phase !== 'active' && phase !== 'harvest')) return;
 
       var knbNow = Math.max(0, Number(res.knb) || 0);
@@ -11971,12 +12014,64 @@ class GameAutoPilot(
     }
   }
 
+  async function checkTangKimCoc() {
+    if (isManualPaused()) return;
+    var cfg = A.cfg || {};
+    if (!cfg.tkcEnabled || !isV622InGame()) return;
+    var nowWall = Date.now();
+    if (nowWall < (A.tkcNextCheckAt || 0)) return;
+    if (A.txBusy || nowWall < (A.txCooldownUntil || 0) || isGameTxBusy()) return;
+    var lv = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
+      ? window.__VLM_GAME_STATE__.getLive() : null;
+    if (!lv || lv.dead || lv.town || lv.inTower || lv.inDg || lv.inSat || lv.inBattlefield || lv.inVa || lv.vaPreparing || lv.inWb || lv.inWorldBossArena || A.inWeeklyBoss) return;
+    if (cfg.doFieldGoldBoss !== false && lv.goldBoss && lv.goldBoss.active) return;
+    var tkc = window.__VLM_TANG_KIM_COC__;
+    if (!tkc || typeof tkc.getStatus !== 'function') return;
+    A.tkcNextCheckAt = nowWall + 60000;
+    try {
+      var res = await tkc.getStatus();
+      if (!res || !res.ok || !res.status) return;
+      var s = res.status;
+      var rules = s.rules || {};
+      var minLvl = Math.max(1, Number(rules.minLevel) || 90);
+      var dayMs = Math.max(1, Number(rules.dayMs) || 1);
+      var ticketPrice = Math.max(1, Number(rules.kim) || 100);
+      var ticketsPerDay = Math.max(1, Number(rules.ticketsPerDay) || 1);
+      if (!s.enabled || (Number(res.lvl) || 1) < minLvl) return;
+      var maxBuyToday = Math.min(ticketsPerDay, Math.max(1, Math.min(10, Number(cfg.tkcMaxTicketsPerDay) || 1)));
+      var minKnbKeep = Math.max(0, (cfg.tkcMinKnbKeep !== undefined && cfg.tkcMinKnbKeep !== null) ? Number(cfg.tkcMinKnbKeep) : 500);
+      if (cfg.tkcAutoBuy && (Number(s.timeMs) || 0) <= 0 &&
+          (Number(s.bought) || 0) < maxBuyToday &&
+          (Number(s.usedMs) || 0) < dayMs &&
+          !(cfg.tkcStopAfterWeekGoal && s.weekPaid) &&
+          ((Number(res.knb) || 0) - ticketPrice) >= minKnbKeep &&
+          typeof tkc.buy === 'function') {
+        var buyRes = await runWithTxLock(function () { return tkc.buy().catch(function () { return null; }); }, 6000);
+        if (buyRes && buyRes.ok) {
+          var refreshed = await tkc.getStatus().catch(function () { return null; });
+          if (refreshed && refreshed.ok && refreshed.status) s = refreshed.status;
+        } else {
+          return;
+        }
+      }
+      if (cfg.tkcAutoEnter !== false && !s.inside && (Number(s.timeMs) || 0) > 0 &&
+          (Number(s.usedMs) || 0) < dayMs && (lv.mode === 'farm' || !lv.mode) && !lv.town &&
+          typeof tkc.enter === 'function') {
+        var entRes = await runWithTxLock(function () { return tkc.enter().catch(function () { return null; }); }, 6000);
+        if (entRes && entRes.ok) {
+          note('💰 Vào Tàng Kim Cốc');
+        }
+      }
+    } catch (eTkc) {}
+  }
+
   window.__vlmAssistTimer = setInterval(async function () {
     if (A.assistRunning) return;
     A.assistRunning = true;
     try {
       await checkDongSonEvent().catch(function () {});
       await checkGoldenHarvestEvent().catch(function () {});
+      await checkTangKimCoc().catch(function () {});
       await checkRewardsAuto().catch(function () {});
       if (isV622InGame()) {
         try {

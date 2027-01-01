@@ -110,7 +110,7 @@ fun GameStatusStrip(
     val safeCount = tabCount.coerceAtLeast(0)
     val safeSelected = if (safeCount == 0) 0 else selectedTabIndex.coerceIn(0, safeCount - 1)
 
-    val showEvSeedGateBanner = System.currentTimeMillis() in 1798736400000L until 1798822800000L
+    val showEvSeedGateBanner = false
 
     Surface(
         modifier = modifier

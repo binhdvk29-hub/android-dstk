@@ -93,6 +93,8 @@ fun AutoConfigDialog(
     var autoCloseIdleSecText by remember(tabIndex) { mutableStateOf(currentConfig.autoCloseIdleSec.toString()) }
     var towerDailyLimitText by remember(tabIndex) { mutableStateOf(currentConfig.towerDailyLimit.toString()) }
     var towerStuckCdText by remember(tabIndex) { mutableStateOf(currentConfig.towerStuckCooldownMin.toString()) }
+    var tkcMaxTicketsText by remember(tabIndex) { mutableStateOf(currentConfig.tkcMaxTicketsPerDay.toString()) }
+    var tkcMinKnbKeepText by remember(tabIndex) { mutableStateOf(currentConfig.tkcMinKnbKeep.toString()) }
     var statusNotice by remember(tabIndex) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(tabIndex, currentConfig.on) {
@@ -124,7 +126,9 @@ fun AutoConfigDialog(
             AutoConfig.TOWER_STUCK_CD_MIN,
             AutoConfig.TOWER_STUCK_CD_MAX,
             10
-        )
+        ),
+        tkcMaxTicketsPerDay = parseClampedRange(tkcMaxTicketsText, 1, 10, 1),
+        tkcMinKnbKeep = parseClamped(tkcMinKnbKeepText, 1000000)
     )
 
     Dialog(onDismissRequest = onDismiss) {
@@ -573,6 +577,51 @@ fun AutoConfigDialog(
                     Spacer(modifier = Modifier.height(6.dp))
                     HorizontalDivider(color = Color(0xFF7D6335))
                     Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "💰 Tàng Kim Cốc (bãi luyện công vé Kim)",
+                        color = Color(0xFFF2D18C),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                    AutoCheckRow(
+                        label = "Bật tự động Tàng Kim Cốc",
+                        checked = draft.tkcEnabled,
+                        testTag = "auto_check_tkcEnabled"
+                    ) { draft = draft.copy(tkcEnabled = it) }
+                    AutoCheckRow(
+                        label = "Tự vào lại hang khi rảnh Luyện công (bật autoMap)",
+                        checked = draft.tkcAutoEnter,
+                        testTag = "auto_check_tkcAutoEnter"
+                    ) { draft = draft.copy(tkcAutoEnter = it) }
+                    AutoCheckRow(
+                        label = "Tự mua vé Kim khi hết giờ (tốn KNB)",
+                        checked = draft.tkcAutoBuy,
+                        testTag = "auto_check_tkcAutoBuy"
+                    ) { draft = draft.copy(tkcAutoBuy = it) }
+                    AutoCheckRow(
+                        label = "Dừng tự mua vé khi đã nhận Mốc tuần (1 mảnh HKMP)",
+                        checked = draft.tkcStopAfterWeekGoal,
+                        testTag = "auto_check_tkcStopAfterWeekGoal"
+                    ) { draft = draft.copy(tkcStopAfterWeekGoal = it) }
+                    AutoNumberRow(
+                        label = "Số vé Tàng Kim Cốc mua tối đa / ngày",
+                        value = tkcMaxTicketsText,
+                        suffix = "vé (1–10)",
+                        max = 10,
+                        testTag = "auto_num_tkcMaxTicketsPerDay"
+                    ) { tkcMaxTicketsText = it }
+                    AutoNumberRow(
+                        label = "Giữ lại KNB tối thiểu khi tự mua vé",
+                        value = tkcMinKnbKeepText,
+                        suffix = "KNB",
+                        max = 1000000,
+                        testTag = "auto_num_tkcMinKnbKeep"
+                    ) { tkcMinKnbKeepText = it }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider(color = Color(0xFF7D6335))
+                    Spacer(modifier = Modifier.height(6.dp))
 AutoNumberRow(
                         label = "Mua Kim Nguyên Bảo ở Kỳ Trân Các",
                         value = knbMuaText,
@@ -588,6 +637,51 @@ AutoNumberRow(
                         max = AutoConfig.KNB_GIU_MAX,
                         testTag = "auto_num_knbGiu"
                     ) { knbGiuText = it }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider(color = Color(0xFF7D6335))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "💰 Tàng Kim Cốc (bãi luyện công vé Kim)",
+                        color = Color(0xFFF2D18C),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                    AutoCheckRow(
+                        label = "Bật tự động Tàng Kim Cốc",
+                        checked = draft.tkcEnabled,
+                        testTag = "auto_check_tkcEnabled"
+                    ) { draft = draft.copy(tkcEnabled = it) }
+                    AutoCheckRow(
+                        label = "Tự vào lại hang khi rảnh Luyện công (bật autoMap)",
+                        checked = draft.tkcAutoEnter,
+                        testTag = "auto_check_tkcAutoEnter"
+                    ) { draft = draft.copy(tkcAutoEnter = it) }
+                    AutoCheckRow(
+                        label = "Tự mua vé Kim khi hết giờ (tốn KNB)",
+                        checked = draft.tkcAutoBuy,
+                        testTag = "auto_check_tkcAutoBuy"
+                    ) { draft = draft.copy(tkcAutoBuy = it) }
+                    AutoCheckRow(
+                        label = "Dừng tự mua vé khi đã nhận Mốc tuần (1 mảnh HKMP)",
+                        checked = draft.tkcStopAfterWeekGoal,
+                        testTag = "auto_check_tkcStopAfterWeekGoal"
+                    ) { draft = draft.copy(tkcStopAfterWeekGoal = it) }
+                    AutoNumberRow(
+                        label = "Số vé Tàng Kim Cốc mua tối đa / ngày",
+                        value = tkcMaxTicketsText,
+                        suffix = "vé (1–10)",
+                        max = 10,
+                        testTag = "auto_num_tkcMaxTicketsPerDay"
+                    ) { tkcMaxTicketsText = it }
+                    AutoNumberRow(
+                        label = "Giữ lại KNB tối thiểu khi tự mua vé",
+                        value = tkcMinKnbKeepText,
+                        suffix = "KNB",
+                        max = 1000000,
+                        testTag = "auto_num_tkcMinKnbKeep"
+                    ) { tkcMinKnbKeepText = it }
 
                     Spacer(modifier = Modifier.height(6.dp))
                     HorizontalDivider(color = Color(0xFF7D6335))
@@ -636,10 +730,10 @@ AutoNumberRow(
                         testTag = "auto_check_evGhUpgradeUseRare"
                     ) { draft = draft.copy(evGhUpgradeUseRare = it) }
                     AutoCheckRow(
-                        label = "🔓 Mở khóa bỏ qua chờ 8h Gieo cây (01/01/2027)",
-                        checked = draft.evGhGateUnlocked,
-                        testTag = "auto_check_evGhGateUnlocked"
-                    ) { draft = draft.copy(evGhGateUnlocked = it) }
+                        label = "🌱 Tự động gieo cây Hoàng Kim (khi chưa có cây)",
+                        checked = draft.evGhAutoPlant,
+                        testTag = "auto_check_evGhAutoPlant"
+                    ) { draft = draft.copy(evGhAutoPlant = it) }
 
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -682,6 +776,51 @@ AutoNumberRow(
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider(color = Color(0xFF7D6335))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "💰 Tàng Kim Cốc (bãi luyện công vé Kim)",
+                        color = Color(0xFFF2D18C),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                    AutoCheckRow(
+                        label = "Bật tự động Tàng Kim Cốc",
+                        checked = draft.tkcEnabled,
+                        testTag = "auto_check_tkcEnabled"
+                    ) { draft = draft.copy(tkcEnabled = it) }
+                    AutoCheckRow(
+                        label = "Tự vào lại hang khi rảnh Luyện công (bật autoMap)",
+                        checked = draft.tkcAutoEnter,
+                        testTag = "auto_check_tkcAutoEnter"
+                    ) { draft = draft.copy(tkcAutoEnter = it) }
+                    AutoCheckRow(
+                        label = "Tự mua vé Kim khi hết giờ (tốn KNB)",
+                        checked = draft.tkcAutoBuy,
+                        testTag = "auto_check_tkcAutoBuy"
+                    ) { draft = draft.copy(tkcAutoBuy = it) }
+                    AutoCheckRow(
+                        label = "Dừng tự mua vé khi đã nhận Mốc tuần (1 mảnh HKMP)",
+                        checked = draft.tkcStopAfterWeekGoal,
+                        testTag = "auto_check_tkcStopAfterWeekGoal"
+                    ) { draft = draft.copy(tkcStopAfterWeekGoal = it) }
+                    AutoNumberRow(
+                        label = "Số vé Tàng Kim Cốc mua tối đa / ngày",
+                        value = tkcMaxTicketsText,
+                        suffix = "vé (1–10)",
+                        max = 10,
+                        testTag = "auto_num_tkcMaxTicketsPerDay"
+                    ) { tkcMaxTicketsText = it }
+                    AutoNumberRow(
+                        label = "Giữ lại KNB tối thiểu khi tự mua vé",
+                        value = tkcMinKnbKeepText,
+                        suffix = "KNB",
+                        max = 1000000,
+                        testTag = "auto_num_tkcMinKnbKeep"
+                    ) { tkcMinKnbKeepText = it }
 
                     Spacer(modifier = Modifier.height(6.dp))
                     HorizontalDivider(color = Color(0xFF7D6335))
