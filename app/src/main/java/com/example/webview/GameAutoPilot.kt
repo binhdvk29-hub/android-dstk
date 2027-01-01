@@ -9382,7 +9382,7 @@ class GameAutoPilot(
           trip.runningSteps = true;
           try {
             var invNowA = (liveWb && typeof liveWb.invCount === 'number') ? liveWb.invCount : 0;
-            if (A.cfg.autoSellTown && typeof gaTown.sellTownTrash === 'function') {
+            if (!trip.dedicatedDongSon && A.cfg.autoSellTown && typeof gaTown.sellTownTrash === 'function') {
               await waitTxIdle(3500);
               A.txCooldownUntil = 0;
               var srT = await runWithTxLock(function () { return gaTown.sellTownTrash().catch(function () { return null; }); }, 400);
@@ -9398,7 +9398,7 @@ class GameAutoPilot(
               }
               await sleep(200);
             }
-            if (keepGoldSetIds.length > 0 && typeof gaTown.exchangeGoldSets === 'function' &&
+            if (!trip.dedicatedDongSon && keepGoldSetIds.length > 0 && typeof gaTown.exchangeGoldSets === 'function' &&
                 (typeof gaTown.hasCompleteGoldSet !== 'function' || gaTown.hasCompleteGoldSet(keepGoldSetIds))) {
               await waitTxIdle(3500);
               A.txCooldownUntil = 0;
@@ -9406,7 +9406,7 @@ class GameAutoPilot(
               if (exT && exT.exchanged > 0) { A.lastGoldSetAt = Date.now(); trip.notes.push('đổi ' + exT.exchanged + ' bộ HKC (+' + exT.kim + ' KNB)'); }
               await sleep(200);
             }
-            if (sgGrps.length > 0 && typeof gaTown.sellSharedGoldByGroups === 'function' &&
+            if (!trip.dedicatedDongSon && sgGrps.length > 0 && typeof gaTown.sellSharedGoldByGroups === 'function' &&
                 (typeof gaTown.hasSellableSharedGold !== 'function' || gaTown.hasSellableSharedGold(sgGrps, keepGoldSetIds))) {
               await waitTxIdle(3500);
               A.txCooldownUntil = 0;
@@ -9414,24 +9414,24 @@ class GameAutoPilot(
               if (gsT && gsT.sold > 0) { A.lastSellGoldSetsAt = Date.now(); trip.notes.push('bán ' + gsT.sold + ' HKC thừa'); }
               await sleep(200);
             }
-            if (A.buffNeedsTown) {
+            if (!trip.dedicatedDongSon && A.buffNeedsTown) {
               await waitTxIdle(3500);
               A.txCooldownUntil = 0;
               try { A.lastBuffUseAt = {}; A.lastBuffBuyAt = {}; await checkAutoUseBuffsV622(); A.buffNeedsTown = false; } catch (eBfA) {}
             }
-            if (A.cfg.qua && typeof gaTown.claimGifts === 'function' &&
+            if (!trip.dedicatedDongSon && A.cfg.qua && typeof gaTown.claimGifts === 'function' &&
                 (!liveWb || !liveWb.qua || liveWb.qua.login > 0 || liveWb.qua.lvms > 0)) {
               await waitTxIdle(3500);
               A.txCooldownUntil = 0;
               try { await gaTown.claimGifts(true, true); A.lastGiftTownAt = Date.now(); } catch (eGfA) {}
             }
-            if (A.cfg.pd && typeof gaTown.openChest === 'function' &&
+            if (!trip.dedicatedDongSon && A.cfg.pd && typeof gaTown.openChest === 'function' &&
                 (!liveWb || !liveWb.qua || liveWb.qua.chest > 0)) {
               await waitTxIdle(3500);
               A.txCooldownUntil = 0;
               try { await gaTown.openChest(); } catch (ePdA) {}
             }
-            if (A.cfg.autoRewards && A.rewardsNeedsTown) {
+            if (!trip.dedicatedDongSon && A.cfg.autoRewards && A.rewardsNeedsTown) {
               await waitTxIdle(3500);
               A.txCooldownUntil = 0;
               try { A.rewardsNextAt = 0; A.rewardsNeedsTown = false; await checkRewardsAuto(); } catch (eRwA) {}
@@ -9465,7 +9465,7 @@ class GameAutoPilot(
                 await sleep(700);
               }
               if (dsCountA > 0) trip.notes.push('mở ' + dsCountA + ' Hộp Đông Sơn');
-              else if (trip.reason === 'Mở Hộp Đông Sơn') A.lastDongSonTripAt = Date.now() + 10 * 60000;
+              else if (trip.dedicatedDongSon || String(trip.reason || '').indexOf('Mở Hộp Đông Sơn') === 0) A.lastDongSonTripAt = Date.now() + 10 * 60000;
             }
           } finally {
             trip.runningSteps = false;
@@ -9489,10 +9489,10 @@ class GameAutoPilot(
       var invNearA = Boolean(A.cfg.autoSellTown && invMaxA > 0 && invLenA >= invMaxA - 1);
       var bagZeroBackoffA = Boolean(A.bagZeroSellAt && Date.now() - A.bagZeroSellAt < 10 * 60000 && invLenA <= (A.bagZeroSellInv || 0));
       var twSafeA = !(liveWb && liveWb.inTower) || (invNearA && !((typeof liveWb.towerEnemyHpPct === 'number') && liveWb.towerEnemyHpPct >= 1 && liveWb.towerEnemyHpPct <= 85));
-      var startTripA = function (rs, fromBagFull) {
+      var startTripA = function (rs, fromBagFull, dedicatedDongSon) {
         var rm = (liveWb && liveWb.inTower) ? 'tower' : ((liveWb && liveWb.mode === 'quest') ? 'quest' : 'farm');
         var nowT = Date.now();
-        A.townTrip = { active: true, returnMode: rm, reason: rs, fromBagFull: Boolean(fromBagFull), startedAt: nowT, readyAt: 0, doneSteps: false, runningSteps: false, notes: [], leaving: false, lastActionAt: nowT };
+        A.townTrip = { active: true, returnMode: rm, reason: rs, fromBagFull: Boolean(fromBagFull), dedicatedDongSon: Boolean(dedicatedDongSon), startedAt: nowT, readyAt: 0, doneSteps: false, runningSteps: false, notes: [], leaving: false, lastActionAt: nowT };
         A.lastTownFullTripAt = nowT;
         A.lastTownPendTripAt = nowT;
         if (liveWb && liveWb.inTower && typeof gaTown.exitTowerForWb === 'function') try { gaTown.exitTowerForWb(); } catch (eEx2) {}
@@ -9506,7 +9506,7 @@ class GameAutoPilot(
       }
       if (!gbSoonA && twSafeA && wantDongSonFullTrip(liveWb, A.cfg) && Date.now() - (A.lastDongSonTripAt || 0) >= 5 * 60000) {
         A.lastDongSonTripAt = Date.now();
-        startTripA('Mở Hộp Đông Sơn', false);
+        startTripA('Mở Hộp Đông Sơn (8/8)', false, true);
         return;
       }
       if (!(liveWb && liveWb.inTower) && !gbSoonA) {
@@ -9520,8 +9520,10 @@ class GameAutoPilot(
           var wSg = sgGrps.length > 0 && typeof gaTown.hasSellableSharedGold === 'function' && gaTown.hasSellableSharedGold(sgGrps, keepGoldSetIds);
           var wGf = Boolean(liveWb && liveWb.qua && ((A.cfg.qua && (liveWb.qua.login > 0 || liveWb.qua.lvms > 0)) || (A.cfg.pd && liveWb.qua.chest > 0)));
           var wRw = Boolean(A.cfg.autoRewards && A.rewardsNeedsTown);
-          var wDs = wantDongSonOpen(liveWb, A.cfg);
+          var nowDsA = Date.now();
+          var wDs = wantDongSonSmartBatchTrip(liveWb, A.cfg, nowDsA, A.lastDongSonBatchAt);
           if (wEx || wSg || wGf || wRw || wDs) {
+            if (wDs && !wEx && !wSg && !wGf && !wRw) A.lastDongSonBatchAt = nowDsA;
             startTripA(wEx ? 'Đổi bộ HKC' : (wSg ? 'Bán HKC thừa' : (wDs ? 'Mở Hộp Đông Sơn' : (wGf ? 'Nhận quà ngày' : 'Mở thưởng'))), false);
             return;
           }
@@ -11611,31 +11613,48 @@ class GameAutoPilot(
     return { cycles: Math.min(due, maxCycles), next: next + due * cycle, maxCycles: maxCycles };
   }
 
-  function wantDongSonOpen(lv, cfg) {
-    if (!lv || !cfg || !cfg.evDongSonEnabled) return false;
-    var maxBoxes = Math.max(1, Math.min(8, Number(cfg.evDongSonMaxBoxes) || 8));
-    var opened = Number(lv.dongSonOpened) || 0;
-    var total = Number(lv.dongSonTotal) || 8;
-    var cost = Number(lv.dongSonNextCost) || 0;
-    var tokens = Number(lv.tokens) || 0;
-    return opened < Math.min(maxBoxes, total) && cost > 0 && tokens >= cost;
-  }
-
-  function wantDongSonFullTrip(lv, cfg) {
-    if (!wantDongSonOpen(lv, cfg)) return false;
+  function computeDongSonPlan(lv, cfg) {
+    if (!lv || !cfg || !cfg.evDongSonEnabled) {
+      return { enabled: false, opened: 0, target: 8, canOpenCount: 0, needFull: 0, fullReady: false };
+    }
     var maxBoxes = Math.max(1, Math.min(8, Number(cfg.evDongSonMaxBoxes) || 8));
     var opened = Number(lv.dongSonOpened) || 0;
     var total = Number(lv.dongSonTotal) || 8;
     var target = Math.min(maxBoxes, total);
+    var tokens = Number(lv.tokens) || 0;
     var prices = (Array.isArray(lv.dongSonPrices) && lv.dongSonPrices.length >= total)
       ? lv.dongSonPrices
       : [10, 35, 50, 80, 150, 300, 400, 400];
-    var need = 0;
+    var needFull = 0;
+    var rem = tokens;
+    var canOpenCount = 0;
     for (var i = opened; i < target; i++) {
-      need += Math.max(0, Number(prices[i]) || 0);
+      var p = Math.max(0, Number(prices[i]) || 0);
+      needFull += p;
+      if (p > 0 && rem >= p && canOpenCount === (i - opened)) {
+        rem -= p;
+        canOpenCount++;
+      }
     }
-    var tokens = Number(lv.tokens) || 0;
-    return need > 0 && tokens >= need;
+    var fullReady = opened < target && needFull > 0 && tokens >= needFull;
+    return { enabled: true, opened: opened, target: target, canOpenCount: canOpenCount, needFull: needFull, fullReady: fullReady };
+  }
+
+  function wantDongSonOpen(lv, cfg) {
+    var plan = computeDongSonPlan(lv, cfg);
+    return plan.enabled && plan.canOpenCount > 0;
+  }
+
+  function wantDongSonFullTrip(lv, cfg) {
+    return computeDongSonPlan(lv, cfg).fullReady;
+  }
+
+  function wantDongSonSmartBatchTrip(lv, cfg, nowMs, lastBatchAt) {
+    var plan = computeDongSonPlan(lv, cfg);
+    if (!plan.enabled || plan.fullReady || plan.canOpenCount <= 0) return false;
+    var vnHour = new Date(nowMs + 7 * 3600000).getUTCHours();
+    if (vnHour >= 22) return (nowMs - (lastBatchAt || 0)) >= 30 * 60000;
+    return plan.canOpenCount >= 3 && (nowMs - (lastBatchAt || 0)) >= 60 * 60000;
   }
 
   async function checkDongSonEvent() {
