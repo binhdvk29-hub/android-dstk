@@ -8798,10 +8798,12 @@ class GameAutoPilot(
     window.__VLM_TOWER_KEEP_AFTER_LIMIT__ = (A.cfg.towerAfterLimitMode === 'keep');
     var hasServerPaidA = srvPaidTodayA >= 0 && srvPaidLimitA > 0;
     var effectiveSrvCappedA = hasServerPaidA ? srvPaidCappedA : Boolean(liveTop && liveTop.towerDailyCapped === true);
+    var srvCapTargetA = srvPaidLimitA > 0 ? srvPaidLimitA : 500;
+    var honorSrvCapA = Boolean(towerLimitVal > 0 && towerLimitVal <= srvCapTargetA && effectiveSrvCappedA);
     var reachedTowerLimit = Boolean(
       (afterTowerActive || forceOnlyTower) &&
       A.cfg.towerAfterLimitMode !== 'keep' &&
-      ((towerLimitVal > 0 && towerTodayCnt >= towerLimitVal) || effectiveSrvCappedA)
+      ((towerLimitVal > 0 && towerTodayCnt >= towerLimitVal) || honorSrvCapA)
     );
     if (A.towerStuckUntil > 0 && (lv > (A.towerStuckLvl | 0) || now >= A.towerStuckUntil)) {
       A.towerStuckUntil = 0;
@@ -9547,9 +9549,11 @@ class GameAutoPilot(
         var wdTowerOn = Boolean((A.cfg.afterDailyEnabled && !A.cfg.afterDailyFarm && A.cfg.thap) || A.cfg.thapNeDon);
         var wdPaidOk = typeof liveWb.towerPaidToday === 'number' && liveWb.towerPaidToday >= 0 && liveWb.towerPaidLimit > 0;
         var wdSrvCap = wdPaidOk ? (liveWb.towerPaidToday >= liveWb.towerPaidLimit) : (liveWb.towerDailyCapped === true);
+        var wdCapTarget = (wdPaidOk && liveWb.towerPaidLimit > 0) ? liveWb.towerPaidLimit : 500;
+        var wdHonorSrvCap = Boolean(wdTowerLim > 0 && wdTowerLim <= wdCapTarget && wdSrvCap);
         var wdTowerReached = Boolean(
           A.cfg.towerAfterLimitMode !== 'keep' &&
-          (wdSrvCap || (wdTowerLim > 0 && wdTowerCnt >= wdTowerLim))
+          (wdHonorSrvCap || (wdTowerLim > 0 && wdTowerCnt >= wdTowerLim))
         );
         var wantRetA = (A.cfg.dt && liveWb.dtToday < (liveWb.dtLimit || 40)) ? 'quest'
           : ((wdTowerOn && !wdTowerReached && !wantHuntFieldGoldBoss(liveWb) && !(A.cfg.towerAntiStuck && A.towerStuckUntil > Date.now())) ? 'tower' : 'farm');
