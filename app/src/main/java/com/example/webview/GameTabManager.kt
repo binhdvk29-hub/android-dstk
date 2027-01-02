@@ -471,7 +471,7 @@ class GameTabManager(
         cancelDesyncRecovery(i)
         try {
             val old = webViews[i]
-            old?.evaluateJavascript("try{window.localGameStorage&&typeof window.localGameStorage.flush==='function'&&window.localGameStorage.flush();}catch(e){}", null)
+            old?.evaluateJavascript("try{if(!(typeof localRewardBusy!=='undefined'&&localRewardBusy)&&!(typeof localRewardPending==='function'&&localRewardPending())&&!(window.localGameStorage&&window.localGameStorage.frozen)&&window.localGameStorage&&typeof window.localGameStorage.flush==='function'){window.localGameStorage.flush();}}catch(e){}", null)
             (old?.parent as? ViewGroup)?.removeView(old)
         } catch (_: Exception) {}
         try {
@@ -1121,7 +1121,7 @@ class GameTabManager(
         val wv = webViews[tabIndex]
         if (wv != null) {
             try {
-                wv.evaluateJavascript("try{window.localGameStorage&&typeof window.localGameStorage.flush==='function'&&window.localGameStorage.flush();}catch(e){}", null)
+                wv.evaluateJavascript("try{if(!(typeof localRewardBusy!=='undefined'&&localRewardBusy)&&!(typeof localRewardPending==='function'&&localRewardPending())&&!(window.localGameStorage&&window.localGameStorage.frozen)&&window.localGameStorage&&typeof window.localGameStorage.flush==='function'){window.localGameStorage.flush();}}catch(e){}", null)
                 wv.stopLoading()
                 wv.loadUrl("about:blank")
                 if (pauseTimers) wv.pauseTimers()
