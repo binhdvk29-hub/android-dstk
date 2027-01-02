@@ -11831,7 +11831,7 @@ class GameAutoPilot(
     var cfg = A.cfg;
     if (window.__vlmManualPauseUntil && Date.now() < window.__vlmManualPauseUntil) return;
     if (A.ghBusy || A.txBusy || Date.now() < (A.txCooldownUntil || 0) ||
-        window.__vlmExitingGame || !isV622InGame() || isGameTxBusy()) return;
+        window.__vlmExitingGame || !isV622InGame()) return;
     var liveGh = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
       ? window.__VLM_GAME_STATE__.getLive()
       : null;
@@ -11882,12 +11882,13 @@ class GameAutoPilot(
       var tickedTiers = Array.isArray(cfg.evGhKnbTiers)
         ? cfg.evGhKnbTiers.map(function (x) { return Number(x) || 0; }).filter(function (x) { return x > 0; }).sort(function (a, b) { return b - a; })
         : [];
-      var shardChoice = String(cfg.evGhKnbShard || '').trim();
+      var rawShardChoice = String(cfg.evGhKnbShard || '').trim();
+      var shardChoice = rawShardChoice || (choicesShards.length > 0 ? choicesShards[0] : '');
       var validShard = Boolean(shardChoice && (choicesShards.length === 0 || choicesShards.indexOf(shardChoice) >= 0));
       var unusedTickedTiers = tickedTiers.filter(function (kim) { return usedToday.indexOf(kim) < 0 && specials.some(function (t) { return Number(t.kim) === kim; }); });
       var waitingForTopKnbTier = Boolean(
         cfg.evGhHarvestEnabled && cfg.evGhHarvestMode === 'knb' && phase === 'active' &&
-        unusedTickedTiers.length > 0 && validShard && knbNow >= unusedTickedTiers[0] && ripeInfo.cycles < ripeInfo.maxCycles
+        unusedTickedTiers.length > 0 && unusedTickedTiers[0] >= 10000 && validShard && knbNow >= unusedTickedTiers[0] && ripeInfo.cycles < ripeInfo.maxCycles
       );
 
       if (cfg.evGhHarvestEnabled && ripeInfo.cycles > 0) {
@@ -11898,7 +11899,7 @@ class GameAutoPilot(
             for (var ki = 0; ki < unusedTickedTiers.length; ki++) {
               var kim = unusedTickedTiers[ki];
               if (knbNow < kim) continue;
-              if (kim === topUnusedKim && phase === 'active' && ripeInfo.cycles < ripeInfo.maxCycles) continue;
+              if (kim === topUnusedKim && kim >= 10000 && phase === 'active' && ripeInfo.cycles < ripeInfo.maxCycles) continue;
               if (ctx.rewardBusy) break;
               var spRes = await bridge.runSynced('special', { kim: kim, shard: shardChoice }, s.seasonId);
               if (spRes && spRes.ok) {
