@@ -1984,6 +1984,7 @@ class GameAutoPilot(
       A.worldBossHkPrev = null;
       A.worldBossActiveEventId = '';
       A.worldBossDoneEventId = '';
+      A.startupRecoveryDone = false;
       try { if (typeof prevSet === 'function') prevSet(null); } catch (ePr0) {}
       if (!silent) note('đã đặt lại bộ đếm ngày');
     } catch (e) {}
@@ -2130,6 +2131,30 @@ class GameAutoPilot(
         else sessionStorage.removeItem(wbPrevKey);
       } catch (e) {}
     };
+    if (typeof window.__vlmReadWbPersist !== 'function') {
+      window.__vlmReadWbPersist = function () {
+        try {
+          var raw = sessionStorage.getItem('vlm_wb_active_state');
+          if (!raw) return null;
+          var obj = JSON.parse(raw);
+          if (!obj || (Date.now() - (Number(obj.ts) || 0)) > 40 * 60000) {
+            sessionStorage.removeItem('vlm_wb_active_state');
+            return null;
+          }
+          return obj;
+        } catch (e) { return null; }
+      };
+      window.__vlmWriteWbPersist = function (patch) {
+        try {
+          if (!patch) { sessionStorage.removeItem('vlm_wb_active_state'); return; }
+          sessionStorage.setItem('vlm_wb_active_state', JSON.stringify({
+            eventId: String(patch.eventId || ''),
+            adHoc: patch.adHoc || null,
+            ts: Date.now()
+          }));
+        } catch (e) {}
+      };
+    }
     if (inActiveBoss && !A.worldBossHkPrev) {
       var savedWbPrev = readWbPrev();
       if (savedWbPrev === 'farm' || savedWbPrev === 'tower' || savedWbPrev === 'quest') A.worldBossHkPrev = savedWbPrev;
@@ -2156,6 +2181,7 @@ class GameAutoPilot(
             wbHkBridge.disarmTowerMode();
           }
           A.worldBossActiveEventId = evId || A.worldBossActiveEventId || 'active';
+          if (typeof window.__vlmWriteWbPersist === 'function') window.__vlmWriteWbPersist({ eventId: A.worldBossActiveEventId, adHoc: A.adHocWorldBoss });
           A.antiLagStuckSince = 0;
           if ((!wbHkSt.participating || !wbHkSt.inArena) &&
               (nowMs - (A.lastWbJoinTryAt || 0) >= 5000) &&
@@ -2174,6 +2200,7 @@ class GameAutoPilot(
             A.worldBossDoneEventId = A.worldBossActiveEventId;
           }
           A.worldBossActiveEventId = '';
+          if (typeof window.__vlmWriteWbPersist === 'function') window.__vlmWriteWbPersist(null);
           if (typeof wbHkBridge.finishAndExitArena === 'function') {
             await wbHkBridge.finishAndExitArena();
           } else if (typeof wbHkBridge.closeArenaIfEnded === 'function') {
@@ -6026,20 +6053,8 @@ class GameAutoPilot(
     } catch (eLive) {}
 
     if (isAutoLevelMapKey(targetMapName)) {
-      var autoSpec = resolveAutoLevelMapEntry(I);
-      var ideal = autoSpec.entry;
-      if (live && typeof live.zone === 'number') {
-        if (live.zone === ideal.z && (live.alt | 0) === 0) return true;
-        if (A._autoLevelFallback &&
-            A._autoLevelFallback.idealZone === ideal.z &&
-            (Date.now() - (A._autoLevelFallback.at || 0) < 90000) &&
-            live.zone === A._autoLevelFallback.actualZone &&
-            (live.alt | 0) === 0) {
-          return true;
-        }
-        return false;
-      }
-      targetMapName = ideal.n;
+      if (live && live.autoMap === false) return false;
+      return true;
     }
 
     var entry = findTrainingMapEntry(targetMapName);
@@ -6297,6 +6312,19 @@ class GameAutoPilot(
 
   async function selectTrainingMap(I, targetMapName) {
     var isAutoLv = isAutoLevelMapKey(targetMapName);
+    if (isAutoLv) {
+      var gaAuto = window.__VLM_GAME_ACTIONS__;
+      if (gaAuto && typeof gaAuto.setAutoMap === 'function') {
+        gaAuto.setAutoMap(true);
+      } else {
+        var autoChk = document.getElementById('u20za') || document.getElementById('tMap') || document.getElementById('cAutoMap');
+        if (autoChk && !autoChk.checked) { try { autoChk.click(); } catch (eAc) {} }
+      }
+      A.lastMapSelected = 'Tự đổi theo cấp';
+      A.forceMapSwitchUntil = 0;
+      note('Tự đổi bãi luyện công theo cấp (trong game)');
+      return true;
+    }
     var autoSpec = isAutoLv ? resolveAutoLevelMapEntry(I) : null;
     var resolvedEntry = isAutoLv ? autoSpec.entry : findTrainingMapEntry(targetMapName);
     var rawSourceName = resolvedEntry ? resolvedEntry.n : targetMapName;
@@ -8154,6 +8182,12 @@ class GameAutoPilot(
     var liveTop = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
       ? window.__VLM_GAME_STATE__.getLive()
       : null;
+    if (liveTop && (liveTop.inVa || liveTop.inVuotAi || liveTop.vaPreparing)) {
+      note('⚔️ Đang Vượt Ải — giữ nguyên trạng thái');
+      return;
+    }
+    var curModeTop = readDomModeFallback() || (I && I.mode) || 'farm';
+    if (await handleWorldBossHk(curModeTop, !!(I && I.dead), false, null)) return;
     if (liveTop && liveTop.inWb) {
       ensureGameAutoOn(false);
       A.antiLagStuckSince = 0;
@@ -9241,6 +9275,52 @@ class GameAutoPilot(
     var txLive = (window.__VLM_GAME_STATE__ && typeof window.__VLM_GAME_STATE__.getLive === 'function')
       ? window.__VLM_GAME_STATE__.getLive()
       : null;
+    if (txLive && (txLive.inVa || txLive.inVuotAi || txLive.vaPreparing)) {
+      A.startupRecoveryDone = true;
+      note('⚔️ Đang Vượt Ải — giữ nguyên trạng thái');
+      return;
+    }
+    if (!A.startupRecoveryDone) {
+      var persistedWb = (typeof window.__vlmReadWbPersist === 'function') ? window.__vlmReadWbPersist() : null;
+      if (persistedWb) {
+        if (persistedWb.eventId && !A.worldBossActiveEventId) A.worldBossActiveEventId = persistedWb.eventId;
+        if (persistedWb.adHoc && !A.adHocWorldBoss) A.adHocWorldBoss = persistedWb.adHoc;
+      }
+      var vaProbe = (typeof vuotAi !== 'undefined' && vuotAi && typeof vuotAi.refresh === 'function')
+        ? vuotAi.refresh().catch(function () { return null; })
+        : Promise.resolve(null);
+      var wbProbe = (A.cfg.worldBossHk !== false && window.__VLM_WORLD_BOSS__ && typeof window.__VLM_WORLD_BOSS__.getStatus === 'function')
+        ? window.__VLM_WORLD_BOSS__.getStatus().catch(function () { return null; })
+        : Promise.resolve(null);
+      var initRes = await Promise.race([
+        Promise.all([vaProbe, wbProbe]),
+        sleep(4000).then(function () { return [null, null]; })
+      ]);
+      A.startupRecoveryDone = true;
+      var vaRoomNow = (typeof vuotAi !== 'undefined' && vuotAi && typeof vuotAi.room === 'function') ? vuotAi.room() : null;
+      if (vaRoomNow && vaRoomNow.solo !== true && (vaRoomNow.phase === 'active' || vaRoomNow.phase === 'lobby')) {
+        try {
+          if (typeof l !== 'undefined' && l) {
+            if (l.tower && typeof Cs === 'function') Cs(false);
+            if (l.dg && typeof Qt === 'function') Qt();
+            if (l.sat && typeof localEquipmentSourceCommand === 'function') void localEquipmentSourceCommand('activity-leave');
+          }
+          if (typeof vuotAi !== 'undefined' && vuotAi && typeof vuotAi.refresh === 'function') await vuotAi.refresh().catch(function () { return null; });
+        } catch (eVaRec) {}
+        note(vaRoomNow.phase === 'active' ? ('⚔️ Khôi phục Vượt Ải ' + (vaRoomNow.stage || '') + '/29') : '⚔️ Khôi phục phòng chờ Vượt Ải');
+        return;
+      }
+      var wbInit = initRes && initRes[1];
+      if (wbInit && wbInit.ok && wbInit.enabled && wbInit.live) {
+        A.worldBossActiveEventId = wbInit.eventId || A.worldBossActiveEventId || 'active';
+        if (wbInit.startsAt > 0) {
+          var offInit = Date.now() - (Number(wbInit.serverNow) || Date.now());
+          A.adHocWorldBoss = { startsAt: wbInit.startsAt + offInit, endsAt: (wbInit.endsAt || (wbInit.startsAt + 35 * 60000)) + offInit };
+        }
+        if (typeof window.__vlmWriteWbPersist === 'function') window.__vlmWriteWbPersist({ eventId: A.worldBossActiveEventId, adHoc: A.adHocWorldBoss });
+        if (await handleWorldBossHk(readDomModeFallback() || 'farm', false, true, null)) return;
+      }
+    }
     if (txLive && (txLive.rewardBusy || txLive.pendingTx || txLive.storageFrozen)) return;
     var curTradeDay = vnTradeDay();
     if (curTradeDay !== A.lastTradeDay) {
