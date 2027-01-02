@@ -8889,10 +8889,11 @@ class GameAutoPilot(
         A.towerEaseBusy = true;
         try {
           var teSt = await teBridge.getStatus(false);
+          var ignorePaidCapA = Number(A.cfg.towerDailyLimit) === 0 || Number(A.cfg.towerDailyLimit) > 500;
           if (!teSt || !teSt.ok) {
             A.towerEaseNextAt = teNow + 60000;
             note('⚠️ Không đọc được trạng thái LB Hồi Tháp (' + ((teSt && teSt.reason) || 'không rõ') + '), thử lại sau 60s');
-          } else if (teSt.usedToday || teSt.paidSpent) {
+          } else if (teSt.usedToday || (!ignorePaidCapA && teSt.paidSpent)) {
             A.towerEaseNextAt = teNow + 10 * 60000;
           } else if (teSt.ease && Number(teSt.ease.to) > 0 && (Number(teSt.towerBest) || 0) < Number(teSt.ease.to)) {
             A.towerEaseNextAt = teNow + 10 * 60000;
@@ -8901,16 +8902,10 @@ class GameAutoPilot(
               if (teSt.boughtToday || teSt.knb < teSt.kim) {
                 A.towerEaseNextAt = teNow + 10 * 60000;
               } else {
-                var trTeA = window.__VLM_TOWN_RUNNER__;
-                var buyTeFnA = async function () {
-                  return await runWithTxLock(async function () {
-                    await waitTxIdle(3500);
-                    return await teBridge.buy();
-                  }, 4000);
-                };
-                var teBr = (I.town || !trTeA || typeof trTeA.run !== 'function')
-                  ? await buyTeFnA()
-                  : await trTeA.run(buyTeFnA, { requireTown: true });
+                await waitTxIdle(3500);
+                var teBr = await runWithTxLock(async function () {
+                  return await teBridge.buy({ ignorePaidCap: ignorePaidCapA });
+                }, 4000);
                 if (teBr && teBr.ok) {
                   note('🎫 Đã mua 1 Lệnh Bài Hồi Tháp (-' + teSt.kim + ' KNB)');
                   await sleep(350);
@@ -8921,7 +8916,7 @@ class GameAutoPilot(
                     teSt = null;
                   }
                 } else {
-                  var teBrReason = (teBr && teBr.reason) || 'không rõ';
+                  var teBrReason = (teBr && teBr.reason) || (isGameTxBusy() ? 'busy' : 'không rõ');
                   if (teBrReason === 'busy') {
                     A.towerEaseNextAt = teNow + 10000;
                   } else {
@@ -8932,7 +8927,7 @@ class GameAutoPilot(
                 }
               }
             }
-            if (teSt && teSt.ok && teSt.tokens > 0 && !teSt.usedToday && !teSt.paidSpent) {
+            if (teSt && teSt.ok && teSt.tokens > 0 && !teSt.usedToday && (ignorePaidCapA || !teSt.paidSpent)) {
               var stillInTower = Boolean(teSt.inTower || inTowerRightNow);
               if (stillInTower) {
                 var teGa = window.__VLM_GAME_ACTIONS__;
@@ -8954,8 +8949,9 @@ class GameAutoPilot(
                 }
               }
             }
-            if (teSt && teSt.ok && teSt.tokens > 0 && !teSt.usedToday && !teSt.paidSpent) {
-              var teUr = await teBridge.use();
+            if (teSt && teSt.ok && teSt.tokens > 0 && !teSt.usedToday && (ignorePaidCapA || !teSt.paidSpent)) {
+              await waitTxIdle(3500);
+              var teUr = await teBridge.use({ ignorePaidCap: ignorePaidCapA });
               if (teUr && teUr.ok) {
                 A.towerEaseNextAt = teNow + 10 * 60000;
                 note('🗼 Đã dùng Lệnh Bài Hồi Tháp (' + teUr.from + '-' + teUr.to + ' dễ như 1-' + (teUr.floors || 500) + ')');
